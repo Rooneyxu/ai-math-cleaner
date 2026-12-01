@@ -5,7 +5,10 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { cleanMathText, convertLatexFormula } = require('./cleaner.js');
+const { cleanMathText, convertLatexFormula, cleanToMarkdownWithLatex } = require('./cleaner.js');
+const { renderMarkdownWithMathToHtml, CARD_THEMES } = require('./card-renderer.js');
+const katex = require('./vendor/katex/katex.min.js');
+const { marked } = require('./vendor/marked.umd.js');
 
 let passed = 0;
 let failed = 0;
@@ -343,6 +346,51 @@ test('19. 定积分、显式间距宏 \\, 与复合希腊顶标下标（\\int_0^
 test('20. 复杂括号嵌套、二项式系数与范数符号（\\binom{n}{k}, \\|x - y\\|_2^2）', () => {
   const tex = '组合数 $\\binom{n}{k}$ 与距离 $\\|x - y\\|_2^2 \\geq 0$。';
   assert.equal(cleanMathText(tex), '组合数 C(n, k) 与距离 ‖x − y‖₂² ≥ 0。');
+});
+
+// ----------------------------------------------------------------------------
+// 5. 多主题卡片图片工坊：乱码逆向转 LaTeX 与公式保护渲染测试
+// ----------------------------------------------------------------------------
+
+test('21. 网页重影乱码逆向生成标准 LaTeX 公式（cleanToMarkdownWithLatex 基准样例还原）', () => {
+  const res = cleanToMarkdownWithLatex(BENCHMARK_INPUT);
+  assert.equal(res.sourceType, 'ghost-reconstructed');
+  assert.ok(res.markdown.includes('$\\hat{z}$'), '应还原出 \\hat{z}');
+  assert.ok(res.markdown.includes('$\\Delta z = z_{\\mathrm{ctx}}-z_{\\mathrm{base}}$'), '应还原出正体多字母下标 z_{\\mathrm{ctx}}');
+  assert.ok(res.markdown.includes('$s = \\hat{z}^{\\top}u, \\; u\\propto \\mu_B-\\mu_A$'), '应还原出转置与比例关系');
+});
+
+test('22. 纯裸 LaTeX 公式智能识别并自动升级为独立块级公式 $$...$$', () => {
+  const bare = '\\frac{1}{\\sqrt{2\\pi}\\sigma} \\exp\\left(-\\frac{(x - \\mu)^2}{2\\sigma^2}\\right)';
+  const res = cleanToMarkdownWithLatex(bare);
+  assert.equal(res.isPureFormula, true);
+  assert.equal(res.sourceType, 'bare-latex');
+  assert.ok(res.markdown.startsWith('$$\n') && res.markdown.endsWith('\n$$'));
+});
+
+test('23. 卡片渲染保护机制：同一段落多个公式含下划线（z_ctx 与 z_base）绝不被 Markdown 误解析为 <em> 斜体', () => {
+  const md = cleanToMarkdownWithLatex(BENCHMARK_INPUT).markdown;
+  const html = renderMarkdownWithMathToHtml(md, katex, marked, null);
+  assert.ok(html.includes('class="katex"'), '应成功生成 KaTeX 印刷级 HTML');
+  assert.ok(!html.includes('<em>'), '公式下划线绝不能泄漏触发 Markdown <em> 斜体');
+});
+
+test('24. 卡片主题系统完整性与 GFM 表格 + 代码块协同渲染验证', () => {
+  assert.equal(CARD_THEMES.length, 6);
+  const md = '## 标题\n\n| 模型 | 损失 |\n|---|---|\n| A | $\\mathcal{L}_1 + \\mathcal{L}_2$ |\n\n```js\nconst cost = "$100";\n```';
+  const html = renderMarkdownWithMathToHtml(md, katex, marked, null);
+  assert.ok(html.includes('<table>'), '应正确渲染 GFM 表格');
+  assert.ok(html.includes('class="mc-math-inline"'), '表格内公式应正常渲染');
+  assert.ok(html.includes('"$100"') || html.includes('&quot;$100&quot;'), '代码块内部的 $ 不应被当成公式破坏');
+});
+
+test('25. 跨多行 $$...$$ 块级公式保护：内部下标（如 \\sqrt{d_k}）绝不被误插入 $ 导致 KaTeX 报错', () => {
+  const doc = '注意力公式：\n\n$$\n\\operatorname{Attention}(Q, K, V) = \\operatorname{softmax}\\left(\\frac{QK^{\\top}}{\\sqrt{d_k}}\\right)V\n$$\n\n其中 z_base 为基线。';
+  const res = cleanToMarkdownWithLatex(doc);
+  assert.ok(!res.markdown.includes('$d_k$'), '多行 $$ 块内部的 d_k 不应被包裹 $');
+  assert.ok(res.markdown.includes('$z_{\\mathrm{base}}$'), '正文外部的裸 z_base 仍正常提升为公式');
+  const html = renderMarkdownWithMathToHtml(res.markdown, katex, marked, null);
+  assert.ok(!html.includes('katex-error'), 'KaTeX 渲染跨行公式应零语法错误');
 });
 
 console.log(`\n------------------------------------------------------------`);

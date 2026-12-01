@@ -2329,11 +2329,484 @@
       .trim();
   }
 
+  // ============================================================================
+  // 10. 逆向生成标准 LaTeX 与 Markdown（服务于多主题高清公式卡片图片渲染）
+  // ============================================================================
+
+  const UNICODE_TO_LATEX_MAP = {
+    'α': '\\alpha', 'β': '\\beta', 'γ': '\\gamma', 'δ': '\\delta',
+    'ε': '\\varepsilon', 'ζ': '\\zeta', 'η': '\\eta', 'θ': '\\theta',
+    'ι': '\\iota', 'κ': '\\kappa', 'λ': '\\lambda', 'μ': '\\mu',
+    'ν': '\\nu', 'ξ': '\\xi', 'π': '\\pi', 'ρ': '\\rho',
+    'σ': '\\sigma', 'ς': '\\varsigma', 'τ': '\\tau', 'υ': '\\upsilon',
+    'φ': '\\varphi', 'χ': '\\chi', 'ψ': '\\psi', 'ω': '\\omega',
+    'Γ': '\\Gamma', 'Δ': '\\Delta', 'Θ': '\\Theta', 'Λ': '\\Lambda',
+    'Ξ': '\\Xi', 'Π': '\\Pi', 'Σ': '\\Sigma', 'Υ': '\\Upsilon',
+    'Phi': '\\Phi', 'Φ': '\\Phi', 'Ψ': '\\Psi', 'Ω': '\\Omega',
+    '−': '-', '±': '\\pm', '∓': '\\mp', '×': '\\times', '÷': '\\div', '·': '\\cdot',
+    '∗': '\\ast', '⋆': '\\star', '∘': '\\circ', '∙': '\\bullet',
+    '⊕': '\\oplus', '⊖': '\\ominus', '⊗': '\\otimes', '⊙': '\\odot',
+    '∝': '\\propto', '⊤': '\\top', '⊥': '\\bot', '∥': '\\parallel',
+    '∼': '\\sim', '≃': '\\simeq', '≈': '\\approx', '≅': '\\cong', '≡': '\\equiv',
+    '≠': '\\neq', '≤': '\\leq', '≥': '\\geq', '≪': '\\ll', '≫': '\\gg',
+    '≺': '\\prec', '≻': '\\succ', '≼': '\\preceq', '≽': '\\succeq',
+    '∈': '\\in', '∉': '\\notin', '∋': '\\ni',
+    '⊂': '\\subset', '⊃': '\\supset', '⊆': '\\subseteq', '⊇': '\\supseteq',
+    '∪': '\\cup', '∩': '\\cap', '∖': '\\setminus', '∅': '\\emptyset',
+    '∀': '\\forall', '∃': '\\exists', '∄': '\\nexists', '¬': '\\neg',
+    '∧': '\\land', '∨': '\\lor',
+    '→': '\\to', '←': '\\leftarrow', '↔': '\\leftrightarrow',
+    '⇒': '\\Rightarrow', '⇐': '\\Leftarrow', '⇔': '\\Leftrightarrow', '↦': '\\mapsto',
+    '↑': '\\uparrow', '↓': '\\downarrow',
+    '∑': '\\sum', '∏': '\\prod', '∐': '\\coprod',
+    '∫': '\\int', '∬': '\\iint', '∭': '\\iiint', '∮': '\\oint',
+    '⋃': '\\bigcup', '⋂': '\\bigcap',
+    '∂': '\\partial', '∇': '\\nabla', '∞': '\\infty',
+    'ℓ': '\\ell', 'ℏ': '\\hbar', '′': '\'',
+    '⟨': '\\langle', '⟩': '\\rangle', '⌈': '\\lceil', '⌉': '\\rceil',
+    '⌊': '\\lfloor', '⌋': '\\rfloor', '‖': '\\|',
+    'ℝ': '\\mathbb{R}', 'ℤ': '\\mathbb{Z}', 'ℕ': '\\mathbb{N}',
+    'ℚ': '\\mathbb{Q}', 'ℂ': '\\mathbb{C}', '𝔼': '\\mathbb{E}', 'ℙ': '\\mathbb{P}',
+    '⋯': '\\cdots', '⋮': '\\vdots', '⋱': '\\ddots'
+  };
+
+  const ACCENT_TO_LATEX_CMD = {
+    '^': '\\hat', 'ˆ': '\\hat', '\u0302': '\\hat',
+    '¯': '\\bar', 'ˉ': '\\bar', '‾': '\\overline', '\u0304': '\\bar',
+    '~': '\\tilde', '∼': '\\tilde', '˜': '\\tilde', '\u0303': '\\tilde',
+    '→': '\\vec', '⇀': '\\vec', '\u20D7': '\\vec',
+    '˙': '\\dot', '\u0307': '\\dot',
+    '¨': '\\ddot', '\u0308': '\\ddot',
+    'ˇ': '\\check', '\u030C': '\\check',
+    '˘': '\\breve', '\u0306': '\\breve'
+  };
+
+  const STD_LATEX_FUNCS = new Set([
+    'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'arcsin', 'arccos', 'arctan',
+    'sinh', 'cosh', 'tanh', 'exp', 'log', 'ln', 'lg',
+    'lim', 'sup', 'inf', 'max', 'min', 'arg', 'det', 'dim', 'ker', 'hom', 'deg', 'gcd', 'Pr'
+  ]);
+
+  /**
+   * 将统一公式 AST 反向渲染为标准 LaTeX 数学源码（供 KaTeX 高清排版）
+   */
+  function renderAstToLatex(nodes) {
+    function tokToLatex(val, inScript) {
+      if (!val) return '';
+      if (UNICODE_TO_LATEX_MAP[val]) return UNICODE_TO_LATEX_MAP[val];
+      if (val === '{' || val === '}' || val === '%' || val === '&' || val === '#' || val === '_') {
+        return '\\' + val;
+      }
+      if (/^[A-Za-z]{2,}$/.test(val)) {
+        if (STD_LATEX_FUNCS.has(val)) return '\\' + val;
+        if (KNOWN_FUNC_NAMES.has(val)) return `\\operatorname{${val}}`;
+        return `\\mathrm{${val}}`;
+      }
+      return val;
+    }
+
+    function nodeToLatex(node, inScript) {
+      if (!node) return '';
+      switch (node.type) {
+        case 'tok':
+          return tokToLatex(node.val, inScript);
+        case 'accent': {
+          const cmd = ACCENT_TO_LATEX_CMD[node.acc] || '\\hat';
+          const inner = nodeToLatex(node.base, inScript);
+          return `${cmd}{${inner}}`;
+        }
+        case 'supsub': {
+          const b = nodeToLatex(node.base, inScript);
+          const subStr = (node.sub && node.sub.length) ? listToLatex(node.sub, true) : '';
+          const supStr = (node.sup && node.sup.length) ? listToLatex(node.sup, true) : '';
+          const subPart = subStr ? (subStr.length === 1 && !subStr.startsWith('\\') ? `_${subStr}` : `_{${subStr}}`) : '';
+          const supPart = supStr ? (supStr.length === 1 && !supStr.startsWith('\\') ? `^${supStr}` : `^{${supStr}}`) : '';
+          return `${b}${subPart}${supPart}`;
+        }
+        case 'frac': {
+          return `\\frac{${listToLatex(node.num, false)}}{${listToLatex(node.den, false)}}`;
+        }
+        case 'sqrt': {
+          const degStr = node.deg && node.deg.length ? listToLatex(node.deg, true) : '';
+          const bodyStr = listToLatex(node.body, false);
+          return degStr ? `\\sqrt[${degStr}]{${bodyStr}}` : `\\sqrt{${bodyStr}}`;
+        }
+        case 'group': {
+          return `${node.open}${listToLatex(node.body, inScript)}${node.close}`;
+        }
+        default:
+          return '';
+      }
+    }
+
+    function listToLatex(list, inScript) {
+      const parts = [];
+      for (let i = 0; i < list.length; i++) {
+        const cur = list[i];
+        if (!cur || cur.type === 'space') {
+          if (cur && cur.type === 'space') parts.push('\\, ');
+          continue;
+        }
+        const tex = nodeToLatex(cur, inScript);
+        if (!tex) continue;
+        if (parts.length > 0) {
+          const prevTex = parts[parts.length - 1];
+          // 防止宏命令与后续字母或宏粘连，保持 LaTeX 源码清爽规范
+          if (/\\[A-Za-z]+$/.test(prevTex) && /^[A-Za-z0-9\\]/.test(tex)) {
+            parts.push(' ');
+          } else if (!inScript && prevTex === ',') {
+            parts.push(' \\; ');
+          } else if (!inScript && (tex === '=' || prevTex === '=')) {
+            parts.push(' ');
+          }
+        }
+        parts.push(tex);
+      }
+      return parts.join('').replace(/\s{2,}/g, ' ').trim();
+    }
+
+    return listToLatex(nodes, false);
+  }
+
+  /**
+   * 检测整段文本是否为未包裹 $ 的单条/多行裸 LaTeX 数学公式
+   */
+  function isBareLatexFormula(text) {
+    const t = text.trim();
+    if (!t) return false;
+    // 若已包含 Markdown 块语法或显式 $ / \( / \[ 定界符，按常规混排文档处理
+    if (/(^|\n)\s*(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+|```|\|.*\|)/.test(t)) return false;
+    if (/(\$\$|\$[^\s$]|\\\(|\\\[)/.test(t)) return false;
+    // 若含较多连续汉字（如超过 4 个汉字的自然语言句子），不是纯裸公式
+    const cjkCount = (t.match(/[\u4E00-\u9FFF]/g) || []).length;
+    if (cjkCount > 4) return false;
+    // 必须包含典型 LaTeX 数学反斜杠命令或明确公式上下标结构
+    return /\\(frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|hat|widehat|bar|overline|tilde|widetilde|vec|dot|ddot|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|sigma|tau|phi|varphi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|propto|top|bot|mathbb|mathcal|mathrm|mathbf|text|operatorname|left|right|cdot|times|pm|leq|geq|neq|approx|equiv|in|notin|subset|subseteq|forall|exists|partial|nabla|infty|to|rightarrow|Rightarrow|iff)\b/.test(t);
+  }
+
+  /**
+   * 在整篇文档的非代码、非已有 $...$ / $$...$$ 区间内，将正文裸露的简单数学记号（如 Δz、z_base、μ_B）平滑提升为行内 $...$ 公式，
+   * 既避免 Markdown 误将两个裸下划线解析为斜体，又绝不触碰跨行 $$...$$ 或代码块内部内容
+   */
+  function upgradeBareInlineMathInDoc(docText) {
+    if (!docText) return docText;
+    const segments = docText.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$)/g);
+    for (let i = 0; i < segments.length; i += 2) {
+      let seg = segments[i];
+      if (!seg) continue;
+      seg = seg.replace(/(?<![A-Za-z0-9/\\])([A-Za-zα-ωΑ-Ω])_([A-Za-z0-9]{1,8})(?![A-Za-z0-9_])/g, (_, b, sub) => {
+        const bTex = UNICODE_TO_LATEX_MAP[b] || b;
+        const subTex = /^[A-Za-z]{2,}$/.test(sub) ? `{\\mathrm{${sub}}}` : (sub.length === 1 ? sub : `{${sub}}`);
+        return `$${bTex}_${subTex}$`;
+      });
+      seg = seg.replace(/(?<![A-Za-z0-9\\])Δ([A-Za-z])(?![A-Za-z0-9])/g, '$\\Delta $1$');
+      segments[i] = seg;
+    }
+    return segments.join('');
+  }
+
+  /**
+   * 将输入内容（网页富文本剪贴板 / 双层重影乱码纯文本 / Markdown + LaTeX / 裸公式）
+   * 转换为适合图片卡片渲染的标准 Markdown + LaTeX（$...$ / $$...$$）
+   */
+  function cleanToMarkdownWithLatex(input, htmlClipboard = '') {
+    if (!input && !htmlClipboard) {
+      return { markdown: '', isPureFormula: false, sourceType: 'empty' };
+    }
+
+    // 通道 A：剪贴板携带网页 HTML（含 .katex / mjx-container / <math> 或富文本结构）
+    if (
+      htmlClipboard &&
+      typeof htmlClipboard === 'string' &&
+      typeof DOMParser !== 'undefined' &&
+      /(katex|mjx-container|<math[\s>]|<(h[1-6]|table|pre|blockquote|ul|ol|strong)\b)/i.test(htmlClipboard)
+    ) {
+      try {
+        const mdFromHtml = extractMarkdownWithLatexFromHtml(htmlClipboard);
+        if (mdFromHtml.trim()) {
+          return { markdown: mdFromHtml, isPureFormula: false, sourceType: 'html-dom' };
+        }
+      } catch (_) {}
+    }
+
+    const raw = (input || '').replace(/\r\n?/g, '\n').replace(/\u00A0/g, ' ');
+
+    // 通道 B1：单条/多行纯裸 LaTeX 公式（自动包裹为独立块级公式）
+    if (isBareLatexFormula(raw)) {
+      const cleanRaw = raw.replace(INVISIBLE_CHARS_RE, '').trim();
+      return {
+        markdown: `$$\n${cleanRaw}\n$$`,
+        isPureFormula: true,
+        sourceType: 'bare-latex'
+      };
+    }
+
+    // 通道 B2：扫描并逆向还原双层重影块为 $...$ LaTeX，同时保留原 Markdown 与原生 LaTeX
+    const rawLines = raw.split('\n');
+    const lineMeta = rawLines.map(l => ({
+      hadZwsp: /[\u200B\u2060-\u2064\uFEFF]/.test(l)
+    }));
+    const lines = rawLines.map(l => l.replace(INVISIBLE_CHARS_RE, ''));
+
+    const outputParagraphs = [];
+    let idx = 0;
+    let inCodeFence = false;
+    let reconstructedCount = 0;
+
+    while (idx < lines.length) {
+      const curLine = lines[idx];
+      if (/^\s*(```|~~~)/.test(curLine)) {
+        inCodeFence = !inCodeFence;
+        outputParagraphs.push(curLine);
+        idx++;
+        continue;
+      }
+      if (inCodeFence) {
+        outputParagraphs.push(curLine);
+        idx++;
+        continue;
+      }
+
+      const match = tryMatchDualLayerBlock(lines, lineMeta, idx);
+      if (!match) {
+        outputParagraphs.push(curLine);
+        idx++;
+        continue;
+      }
+
+      reconstructedCount++;
+      const ast = reconstructFormulaAst(match.mathLines, match.htmlSegments, match.extraSqrtCount);
+      const latexFormula = `$${renderAstToLatex(ast)}$`;
+
+      let joinedPrev = false;
+      let currentLine = latexFormula;
+      if (outputParagraphs.length > 0 && shouldJoinWithPreviousLine(outputParagraphs[outputParagraphs.length - 1])) {
+        const prev = outputParagraphs.pop();
+        currentLine = joinInlinePieces(prev, latexFormula);
+        joinedPrev = true;
+      }
+
+      idx = match.nextLineIdx;
+
+      if (match.trailingInlineText && match.trailingInlineText.length > 0) {
+        const trailTrailingSpace = /[ \t]+$/.exec(match.trailingInlineText);
+        currentLine = joinInlinePieces(currentLine, match.trailingInlineText) + (trailTrailingSpace ? ' ' : '');
+        outputParagraphs.push(currentLine);
+      } else if (match.endedInVlist && idx < lines.length && shouldJoinWithNextLine(lines[idx], joinedPrev)) {
+        const nextRaw = lines[idx];
+        const nextTrailSpace = /[ \t]+$/.exec(nextRaw);
+        currentLine = joinInlinePieces(currentLine, nextRaw) + (nextTrailSpace ? ' ' : '');
+        outputParagraphs.push(currentLine);
+        idx++;
+      } else {
+        outputParagraphs.push(currentLine);
+      }
+    }
+
+    // 处理同行重影与残余数学斜体（转回标准字符），并将 \(...\) / \[...\] 统一为 $...$ / $$...$$
+    let fence = false;
+    const processedLines = outputParagraphs.map(l => {
+      if (/^\s*(```|~~~)/.test(l)) {
+        fence = !fence;
+        return l;
+      }
+      if (fence) return l;
+      let s = dedupeSameLineGhostingToLatex(l);
+      s = normalizeMathChars(s);
+      return s.replace(/[ \t]+$/g, '');
+    });
+
+    let md = processedLines.join('\n');
+    md = md.replace(/\\\[([\s\S]+?)\\\]/g, (_, inner) => `\n$$\n${inner.trim()}\n$$\n`);
+    md = md.replace(/\\\(([\s\S]+?)\\\)/g, (_, inner) => `$${inner.trim()}$`);
+    md = upgradeBareInlineMathInDoc(md);
+
+    // 判断整篇是否仅包含单个 $$...$$ 公式块（用于触发公式居中特写提示）
+    const trimmedMd = md.trim();
+    const onlySingleDisplay = /^\$\$[\s\S]+?\$\$$/.test(trimmedMd) && trimmedMd.indexOf('$$', 2) === trimmedMd.length - 2;
+
+    return {
+      markdown: md,
+      isPureFormula: onlySingleDisplay,
+      sourceType: reconstructedCount > 0 ? 'ghost-reconstructed' : 'markdown-latex'
+    };
+  }
+
+  function dedupeSameLineGhostingToLatex(line) {
+    if (!hasMathAlphanumeric(line)) return line;
+    const chars = [...line];
+    let out = '';
+    let i = 0;
+
+    while (i < chars.length) {
+      if (/\s/.test(chars[i]) || isCjkIdeograph(chars[i]) || isCjkPunctuation(chars[i]) || isCjkOpenOrPunctuationNoRightSpace(chars[i])) {
+        out += chars[i++];
+        continue;
+      }
+      let matched = null;
+      const maxMEnd = Math.min(chars.length - 2, i + 60);
+      for (let mEnd = maxMEnd; mEnd >= i; mEnd--) {
+        const mSlice = chars.slice(i, mEnd + 1).join('');
+        if ([...mSlice].some(c => isCjkIdeograph(c) || isCjkPunctuation(c) || isCjkOpenOrPunctuationNoRightSpace(c))) continue;
+        if (!hasMathAlphanumeric(mSlice)) continue;
+        const mCanon = extractCanonicalChars(mSlice);
+        if (mCanon.length === 0) continue;
+
+        let hStart = mEnd + 1;
+        if (hStart < chars.length && chars[hStart] === ' ') hStart++;
+        let hPos = hStart;
+        let cIdx = 0;
+        let ok = true;
+        while (hPos < chars.length && cIdx < mCanon.length) {
+          const hc = chars[hPos];
+          if (hc === ' ') { hPos++; continue; }
+          if (hasMathAlphanumeric(hc) || isCjkIdeograph(hc) || isCjkPunctuation(hc)) { ok = false; break; }
+          const hCanon = extractCanonicalChars(hc);
+          if (hCanon.length === 0) { hPos++; continue; }
+          if (cIdx + hCanon.length > mCanon.length) { ok = false; break; }
+          for (let k = 0; k < hCanon.length; k++) {
+            if (mCanon[cIdx + k] !== hCanon[k]) { ok = false; break; }
+          }
+          if (!ok) break;
+          cIdx += hCanon.length;
+          hPos++;
+        }
+        if (ok && cIdx === mCanon.length) {
+          const ast = tokensToSimpleAst(tokenizeMathFragment(mSlice), false);
+          matched = { tex: `$${renderAstToLatex(ast)}$`, nextIdx: hPos };
+          break;
+        }
+      }
+      if (matched) {
+        out += matched.tex;
+        i = matched.nextIdx;
+      } else {
+        out += chars[i++];
+      }
+    }
+    return out;
+  }
+
+  /**
+   * 从网页剪贴板 HTML 提取保留标题、列表、代码块、表格与 $...$ / $$...$$ 公式的 Markdown
+   */
+  function extractMarkdownWithLatexFromHtml(html) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(html, 'text/html');
+
+    // 1. 将 KaTeX / MathJax / <math> 节点替换为 $...$ 或 $$...$$ 文本节点
+    const formulaSelectors = '.katex-display, .katex, mjx-container, math';
+    for (const node of Array.from(doc.querySelectorAll(formulaSelectors))) {
+      if (!doc.body.contains(node)) continue;
+      const tag = (node.localName || node.tagName || '').toLowerCase();
+      const isDisplay =
+        node.classList.contains('katex-display') ||
+        node.getAttribute('display') === 'true' ||
+        node.getAttribute('display') === 'block';
+      const annot = node.querySelector('annotation[encoding*="tex"]');
+      const dataLatex = node.getAttribute('data-latex');
+      let tex = '';
+      if (annot && annot.textContent) {
+        tex = annot.textContent.trim();
+      } else if (dataLatex) {
+        tex = dataLatex.trim();
+      } else {
+        const mathEl = tag === 'math' ? node : node.querySelector('math');
+        if (mathEl) {
+          tex = renderAstToLatex(mathmlElementToAst(mathEl));
+        }
+      }
+      if (tex) {
+        const rep = doc.createTextNode(isDisplay ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`);
+        node.parentNode.replaceChild(rep, node);
+      }
+    }
+
+    doc.querySelectorAll('.katex-html, mjx-assistive-mml, script, style').forEach(el => el.remove());
+
+    function domToMd(node) {
+      if (node.nodeType === 3) {
+        return node.nodeValue.replace(INVISIBLE_CHARS_RE, '');
+      }
+      if (node.nodeType !== 1) return '';
+      const tag = (node.localName || node.tagName || '').toLowerCase();
+      const childrenMd = () => Array.from(node.childNodes).map(domToMd).join('');
+
+      if (tag === 'br') return '\n';
+      if (/^h[1-6]$/.test(tag)) {
+        const level = Number(tag[1]);
+        return `\n\n${'#'.repeat(level)} ${childrenMd().trim()}\n\n`;
+      }
+      if (tag === 'p' || tag === 'section' || tag === 'article') {
+        return `\n\n${childrenMd().trim()}\n\n`;
+      }
+      if (tag === 'strong' || tag === 'b') {
+        const inner = childrenMd().trim();
+        return inner ? `**${inner}**` : '';
+      }
+      if (tag === 'em' || tag === 'i') {
+        const inner = childrenMd().trim();
+        return inner ? `*${inner}*` : '';
+      }
+      if (tag === 'pre') {
+        const codeEl = node.querySelector('code');
+        let lang = '';
+        if (codeEl && codeEl.className) {
+          const m = codeEl.className.match(/language-([A-Za-z0-9_+-]+)/);
+          if (m) lang = m[1];
+        }
+        const rawCode = (codeEl || node).textContent.replace(/\r?\n$/, '');
+        return `\n\n\`\`\`${lang}\n${rawCode}\n\`\`\`\n\n`;
+      }
+      if (tag === 'code') {
+        return `\`${node.textContent}\``;
+      }
+      if (tag === 'blockquote') {
+        const lines = childrenMd().trim().split('\n').map(l => `> ${l}`).join('\n');
+        return `\n\n${lines}\n\n`;
+      }
+      if (tag === 'ul' || tag === 'ol') {
+        const isOl = tag === 'ol';
+        const items = Array.from(node.children)
+          .filter(c => (c.localName || c.tagName || '').toLowerCase() === 'li')
+          .map((li, idx) => `${isOl ? (idx + 1) + '.' : '-'} ${domToMd(li).trim().replace(/\n+/g, '\n  ')}`);
+        return `\n\n${items.join('\n')}\n\n`;
+      }
+      if (tag === 'table') {
+        const rows = Array.from(node.querySelectorAll('tr')).map(tr =>
+          Array.from(tr.querySelectorAll('th, td')).map(cell => domToMd(cell).trim().replace(/\|/g, '\\|').replace(/\n+/g, ' '))
+        ).filter(r => r.length > 0);
+        if (rows.length === 0) return '';
+        const colCount = Math.max(...rows.map(r => r.length));
+        const padRow = r => {
+          const copy = r.slice();
+          while (copy.length < colCount) copy.push('');
+          return `| ${copy.join(' | ')} |`;
+        };
+        const header = padRow(rows[0]);
+        const sep = `| ${Array(colCount).fill('---').join(' | ')} |`;
+        const body = rows.slice(1).map(padRow).join('\n');
+        return `\n\n${header}\n${sep}${body ? '\n' + body : ''}\n\n`;
+      }
+      if (tag === 'hr') return '\n\n---\n\n';
+      if (tag === 'div') return `\n${childrenMd()}\n`;
+      return childrenMd();
+    }
+
+    return domToMd(doc.body)
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
   return {
     cleanMathText,
     cleanMathHtml,
     convertLatexFormula,
     normalizeMathChars,
-    applyAccent
+    applyAccent,
+    renderAstToLatex,
+    cleanToMarkdownWithLatex,
+    isBareLatexFormula
   };
 });
