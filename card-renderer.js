@@ -1,5 +1,5 @@
 /**
- * Markdown 与数学公式多主题高清卡片渲染与导出模块
+ * Markdown 与数学公式多主题高清卡片渲染与多格式导出模块 (Studio 2.0)
  * 依赖同源全局对象：window.marked, window.katex, window.DOMPurify, window.hljs, window.modernScreenshot
  */
 (function (root, factory) {
@@ -11,49 +11,162 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  // 6 套精选卡片主题元数据
+  const THEME_CATEGORIES = [
+    { id: 'all', name: '全部 (14)' },
+    { id: 'editorial', name: '简约人文' },
+    { id: 'notebook', name: '拟物手账' },
+    { id: 'trendy', name: '潮流社媒' },
+    { id: 'dark', name: '极客暗黑' }
+  ];
+
+  // 四大分类共 14 套高辨识度卡片主题
   const CARD_THEMES = [
+    // --- 简约人文 ---
     {
       id: 'minimal-light',
       name: '极简纯白',
-      swatch: 'linear-gradient(135deg, #ffffff 45%, #e2e8f0 100%)',
+      category: 'editorial',
+      swatch: 'linear-gradient(135deg, #ffffff 45%, #cbd5e1 100%)',
       defaultBackdrop: 'soft-slate',
+      chromeType: 'dots',
+      defaultChromeOn: false,
       isDark: false
     },
     {
-      id: 'geek-dark',
-      name: '深邃极客',
-      swatch: 'linear-gradient(135deg, #0d1117 45%, #312e81 100%)',
-      defaultBackdrop: 'midnight',
-      isDark: true
+      id: 'claude-editorial',
+      name: '暖陶人文',
+      category: 'editorial',
+      swatch: 'linear-gradient(135deg, #faf9f5 40%, #d97757 100%)',
+      defaultBackdrop: 'terracotta-mist',
+      chromeType: 'editorial-bar',
+      defaultChromeOn: true,
+      isDark: false
     },
     {
       id: 'academic-paper',
       name: '学术论文',
-      swatch: 'linear-gradient(135deg, #fcfbf7 45%, #e7e2d3 100%)',
+      category: 'editorial',
+      swatch: 'linear-gradient(135deg, #fcfbf7 45%, #d6d0c4 100%)',
       defaultBackdrop: 'warm-stone',
+      chromeType: 'dots',
+      defaultChromeOn: false,
       isDark: false
     },
     {
-      id: 'aurora-glass',
-      name: '弥散极光',
-      swatch: 'linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)',
-      defaultBackdrop: 'aurora',
+      id: 'jp-magazine',
+      name: '日系杂志',
+      category: 'editorial',
+      swatch: 'linear-gradient(135deg, #ffffff 40%, #18181b 100%)',
+      defaultBackdrop: 'zinc-gallery',
+      chromeType: 'magazine',
+      defaultChromeOn: true,
+      isDark: false
+    },
+
+    // --- 拟物手账 ---
+    {
+      id: 'grid-notebook',
+      name: '方格演草本',
+      category: 'notebook',
+      swatch: 'linear-gradient(135deg, #f8fbff 35%, #93c5fd 100%)',
+      defaultBackdrop: 'blueprint-sky',
+      chromeType: 'spiral-holes',
+      defaultChromeOn: true,
+      isDark: false
+    },
+    {
+      id: 'apple-notes',
+      name: '苹果备忘录',
+      category: 'notebook',
+      swatch: 'linear-gradient(135deg, #fffdf7 40%, #eab308 100%)',
+      defaultBackdrop: 'warm-sand',
+      chromeType: 'apple-notes',
+      defaultChromeOn: true,
       isDark: false
     },
     {
       id: 'warm-notion',
       name: '温润笔记',
-      swatch: 'linear-gradient(135deg, #f7f6f3 45%, #e3e1da 100%)',
+      category: 'notebook',
+      swatch: 'linear-gradient(135deg, #f7f6f3 45%, #d6d3cb 100%)',
       defaultBackdrop: 'warm-sand',
+      chromeType: 'dots',
+      defaultChromeOn: false,
       isDark: false
     },
     {
       id: 'vintage-parchment',
       name: '复古羊皮纸',
-      swatch: 'linear-gradient(135deg, #f5ecd7 45%, #d6c198 100%)',
+      category: 'notebook',
+      swatch: 'linear-gradient(135deg, #f5ecd7 45%, #b89768 100%)',
       defaultBackdrop: 'amber-wood',
+      chromeType: 'dots',
+      defaultChromeOn: false,
       isDark: false
+    },
+
+    // --- 潮流社媒 ---
+    {
+      id: 'pop-brutalism',
+      name: '波普新粗野',
+      category: 'trendy',
+      swatch: 'linear-gradient(135deg, #fde047 0%, #fb7185 55%, #111827 100%)',
+      defaultBackdrop: 'pop-yellow',
+      chromeType: 'brutal-bar',
+      defaultChromeOn: true,
+      isDark: false
+    },
+    {
+      id: 'aurora-glass',
+      name: '弥散极光',
+      category: 'trendy',
+      swatch: 'linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%)',
+      defaultBackdrop: 'aurora',
+      chromeType: 'dots',
+      defaultChromeOn: true,
+      isDark: false
+    },
+    {
+      id: 'forest-mint',
+      name: '青野森系',
+      category: 'trendy',
+      swatch: 'linear-gradient(135deg, #ecfdf5 30%, #10b981 100%)',
+      defaultBackdrop: 'mint',
+      chromeType: 'dots',
+      defaultChromeOn: false,
+      isDark: false
+    },
+
+    // --- 极客暗黑 ---
+    {
+      id: 'geek-dark',
+      name: '深邃极客',
+      category: 'dark',
+      swatch: 'linear-gradient(135deg, #0d1117 45%, #3b82f6 100%)',
+      defaultBackdrop: 'midnight',
+      chromeType: 'dots',
+      defaultChromeOn: true,
+      isDark: true
+    },
+    {
+      id: 'cyber-terminal',
+      name: '赛博终端',
+      category: 'dark',
+      swatch: 'linear-gradient(135deg, #050811 35%, #06b6d4 75%, #a855f7 100%)',
+      defaultBackdrop: 'cyber-grid',
+      chromeType: 'terminal',
+      defaultChromeOn: true,
+      isDark: true
+    },
+    {
+      id: 'obsidian-gold',
+      name: '黑金奢雅',
+      category: 'dark',
+      swatch: 'linear-gradient(135deg, #141413 45%, #d4af37 100%)',
+      defaultBackdrop: 'obsidian',
+      chromeType: 'editorial-bar',
+      defaultChromeOn: true,
+      isDark: true
     }
   ];
 
@@ -63,21 +176,163 @@
     'none': { name: '透明无外框 (适合贴 PPT)', css: 'transparent' },
     'aurora': { name: '极光蓝紫', css: 'linear-gradient(135deg, #4f46e5 0%, #9333ea 52%, #ec4899 100%)' },
     'ocean': { name: '深海青蓝', css: 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 55%, #1e1b4b 100%)' },
-    'mint': { name: '清晨薄荷', css: 'linear-gradient(135deg, #10b981 0%, #059669 45%, #0f766e 100%)' },
-    'sunset': { name: '落日暖霞', css: 'linear-gradient(135deg, #f43f5e 0%, #f59e0b 100%)' },
+    'mint': { name: '清晨薄荷', css: 'linear-gradient(135deg, #d1fae5 0%, #6ee7b7 50%, #34d399 100%)' },
+    'sunset': { name: '落日暖霞', css: 'linear-gradient(135deg, #fb7185 0%, #f59e0b 100%)' },
+    'pop-yellow': { name: '波普撞色黄', css: 'linear-gradient(135deg, #fef08a 0%, #fde047 55%, #facc15 100%)' },
+    'blueprint-sky': { name: '手账晴空蓝', css: 'linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%)' },
+    'terracotta-mist': { name: '暖陶莫兰迪', css: 'linear-gradient(135deg, #efeae1 0%, #e5ddd0 100%)' },
+    'zinc-gallery': { name: '画廊浅灰', css: 'linear-gradient(135deg, #f4f4f5 0%, #e4e4e7 100%)' },
     'soft-slate': { name: '素雅雾灰', css: 'linear-gradient(135deg, #e2e8f0 0%, #cbd5e1 100%)' },
     'midnight': { name: '深空暗夜', css: 'radial-gradient(circle at 20% 15%, #1e293b 0%, #090d16 70%)' },
+    'cyber-grid': { name: '赛博霓虹夜', css: 'linear-gradient(135deg, #090d16 0%, #1e1b4b 55%, #0f172a 100%)' },
+    'obsidian': { name: '曜石暗金', css: 'linear-gradient(135deg, #272624 0%, #121210 100%)' },
     'warm-stone': { name: '学术米灰', css: 'linear-gradient(135deg, #ece8df 0%, #dcd6c8 100%)' },
     'warm-sand': { name: '柔和暖沙', css: 'linear-gradient(135deg, #edeae2 0%, #ddd8cc 100%)' },
     'amber-wood': { name: '古籍暖棕', css: 'linear-gradient(135deg, #856a4b 0%, #59442d 100%)' }
   };
 
+  function getThemeById(themeId) {
+    return CARD_THEMES.find(t => t.id === themeId) || CARD_THEMES[0];
+  }
+
   function resolveBackdropCss(themeId, backdropKey) {
     if (backdropKey === 'none') return 'transparent';
     const effectiveKey = (!backdropKey || backdropKey === 'auto')
-      ? ((CARD_THEMES.find(t => t.id === themeId) || CARD_THEMES[0]).defaultBackdrop)
+      ? getThemeById(themeId).defaultBackdrop
       : backdropKey;
     return (CARD_BACKDROPS[effectiveKey] || CARD_BACKDROPS['soft-slate']).css;
+  }
+
+  /**
+   * 按顶层 `---` 分隔线将 Markdown 安全切分为多张连续卡片（忽略代码块、多行 $$ 公式块与表格分隔行）
+   */
+  function splitMarkdownIntoSlides(markdownText) {
+    if (!markdownText || !markdownText.trim()) return [];
+    const lines = markdownText.replace(/\r\n?/g, '\n').split('\n');
+    const slides = [];
+    let buf = [];
+    let inCode = false;
+    let inMath = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^\s*(```|~~~)/.test(line)) {
+        inCode = !inCode;
+        buf.push(line);
+        continue;
+      }
+      if (!inCode && /^\s*\$\$\s*$/.test(line)) {
+        inMath = !inMath;
+        buf.push(line);
+        continue;
+      }
+      if (!inCode && !inMath && /^\s*---+\s*$/.test(line)) {
+        if (buf.join('\n').trim().length > 0) {
+          slides.push(buf.join('\n').trim());
+          buf = [];
+        }
+        continue;
+      }
+      buf.push(line);
+    }
+
+    const tail = buf.join('\n').trim();
+    if (tail.length > 0 || slides.length === 0) {
+      if (tail.length > 0) slides.push(tail);
+    }
+    return slides;
+  }
+
+  /**
+   * 渲染主题专属结构化顶栏（Chrome）与自定义页眉文案
+   */
+  function renderThemeChromeHtml(themeId, options = {}) {
+    const theme = getThemeById(themeId);
+    const showChrome = options.showChrome !== undefined ? !!options.showChrome : !!theme.defaultChromeOn;
+    const headerText = (options.headerText || '').trim();
+    const safeHeader = escapeHtml(headerText);
+
+    if (!showChrome && !safeHeader) return '';
+
+    if (showChrome) {
+      switch (theme.chromeType) {
+        case 'apple-notes': {
+          const label = safeHeader || '备忘录';
+          return `<div class="mc-chrome mc-chrome-notes">
+            <span class="mc-notes-back"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>${label}</span>
+            <span class="mc-notes-more">•••</span>
+          </div>`;
+        }
+        case 'spiral-holes': {
+          const holes = Array(9).fill('<span class="mc-hole"></span>').join('');
+          return `<div class="mc-chrome mc-chrome-spiral">
+            <div class="mc-holes-row">${holes}</div>
+            ${safeHeader ? `<div class="mc-spiral-tag">${safeHeader}</div>` : ''}
+          </div>`;
+        }
+        case 'terminal': {
+          const cmdTitle = safeHeader || 'zsh — mathclean';
+          return `<div class="mc-chrome mc-chrome-terminal">
+            <span class="mc-dots"><span class="mc-dot mc-dot-r"></span><span class="mc-dot mc-dot-y"></span><span class="mc-dot mc-dot-g"></span></span>
+            <span class="mc-term-title">&gt;_ ${cmdTitle}</span>
+            <span class="mc-term-spacer"></span>
+          </div>`;
+        }
+        case 'magazine': {
+          const issueTitle = safeHeader || 'EDITORIAL · NOTE';
+          return `<div class="mc-chrome mc-chrome-magazine">
+            <div class="mc-mag-row">
+              <span class="mc-mag-brand">${issueTitle}</span>
+              <span class="mc-mag-mark">✦</span>
+            </div>
+            <div class="mc-mag-double-rule"></div>
+          </div>`;
+        }
+        case 'editorial-bar': {
+          const barTitle = safeHeader || (themeId === 'obsidian-gold' ? 'COLLECTION' : 'KNOWLEDGE CARD');
+          return `<div class="mc-chrome mc-chrome-editorial">
+            <span class="mc-ed-accent-dot"></span>
+            <span class="mc-ed-label">${barTitle}</span>
+          </div>`;
+        }
+        case 'brutal-bar': {
+          const popTitle = safeHeader || 'FEATURED NOTE';
+          return `<div class="mc-chrome mc-chrome-brutal">
+            <span class="mc-dots"><span class="mc-dot mc-dot-r"></span><span class="mc-dot mc-dot-y"></span><span class="mc-dot mc-dot-g"></span></span>
+            <span class="mc-brutal-badge">${popTitle}</span>
+          </div>`;
+        }
+        default: {
+          return `<div class="mc-chrome mc-window-bar">
+            <span class="mc-dots"><span class="mc-dot mc-dot-r"></span><span class="mc-dot mc-dot-y"></span><span class="mc-dot mc-dot-g"></span></span>
+            ${safeHeader ? `<span class="mc-custom-header-text">${safeHeader}</span>` : ''}
+          </div>`;
+        }
+      }
+    }
+
+    // 仅填写了自定义页眉且关闭了装饰顶栏时
+    return `<div class="mc-chrome mc-header-minimal">
+      <span class="mc-custom-header-text">${safeHeader}</span>
+    </div>`;
+  }
+
+  /**
+   * 渲染可选页脚落款与多卡页码角标（默认皆空则完全不渲染，零水印）
+   */
+  function renderCardFooterHtml(options = {}) {
+    const footerText = escapeHtml((options.footerText || '').trim());
+    const showPageNum = !!options.showPageNum && options.slideTotal > 1;
+    const pageLabel = showPageNum
+      ? `${String(options.slideIndex + 1).padStart(2, '0')} / ${String(options.slideTotal).padStart(2, '0')}`
+      : '';
+
+    if (!footerText && !pageLabel) return '';
+
+    return `<div class="mc-card-footer">
+      <span class="mc-footer-author">${footerText}</span>
+      ${pageLabel ? `<span class="mc-footer-page">${pageLabel}</span>` : ''}
+    </div>`;
   }
 
   /**
@@ -95,7 +350,6 @@
       return `%%MCFORMULATOKEN${idx}END%%`;
     }
 
-    // 1. 优先保护围栏代码块（其中 ```math 或 ```latex 直接按块级公式渲染，其余代码块原样保护防内部 $ 被误解析）
     let stage = markdownText.replace(/```([A-Za-z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g, (full, lang, body) => {
       const lower = (lang || '').toLowerCase();
       if (lower === 'math' || lower === 'latex' || lower === 'katex') {
@@ -106,7 +360,6 @@
       return `%%MCCODEFENCE${idx}END%%`;
     });
 
-    // 2. 保护行内反引号代码 `...`
     const inlineCodeVault = [];
     stage = stage.replace(/`([^`\n]+)`/g, (full) => {
       const idx = inlineCodeVault.length;
@@ -114,27 +367,22 @@
       return `%%MCINLINECODE${idx}END%%`;
     });
 
-    // 3. 提取块级公式 $$...$$ 与 \[...\]
     stage = stage.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => '\n\n' + pushMath(tex, true) + '\n\n');
     stage = stage.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => '\n\n' + pushMath(tex, true) + '\n\n');
 
-    // 4. 提取行内公式 \(...\) 与 $...$（避开转义 \$ 与货币金额 "$100 to $200"）
     stage = stage.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => pushMath(tex, false));
     stage = stage.replace(/(^|[^\\$])\$(?!\s)([^\n$]+?)(?<!\s)\$/g, (match, prefix, tex) => {
       if (/^\d+([.,]\d+)?\s+[a-zA-Z]/.test(tex)) return match;
       return prefix + pushMath(tex, false);
     });
 
-    // 5. 恢复围栏代码块与行内代码供 marked 解析
     stage = stage.replace(/%%MCINLINECODE(\d+)END%%/g, (_, id) => inlineCodeVault[Number(id)]);
     stage = stage.replace(/%%MCCODEFENCE(\d+)END%%/g, (_, id) => codeFenceVault[Number(id)]);
 
-    // 6. 执行 Markdown 解析（GFM 表格、列表、换行、引用块）
     let html = markedInstance
       ? markedInstance.parse(stage, { gfm: true, breaks: true })
       : stage.replace(/\n/g, '<br/>');
 
-    // 7. 将公式令牌回填为 KaTeX HTML（若仅含块级公式的 <p> 包裹，剥离多余外层 <p> 避免非法嵌套）
     html = html.replace(/<p>\s*(%%MCFORMULATOKEN\d+END%%)\s*<\/p>/g, '$1');
     html = html.replace(/%%MCFORMULATOKEN(\d+)END%%/g, (_, id) => {
       const item = mathVault[Number(id)];
@@ -146,7 +394,7 @@
             throwOnError: false,
             strict: false,
             trust: false,
-            output: 'html' // 仅输出纯正视觉排版层，不仅体积轻巧且截图零重影干扰！
+            output: 'html'
           });
           return item.displayMode
             ? `<div class="mc-math-block">${rendered}</div>`
@@ -158,7 +406,6 @@
       return `<code>${escapeHtml(item.tex)}</code>`;
     });
 
-    // 8. 安全净化（保留 SVG path 与 KaTeX 样式内联 style）
     if (purifyInstance && typeof purifyInstance.sanitize === 'function') {
       html = purifyInstance.sanitize(html, {
         ADD_TAGS: ['svg', 'path', 'line', 'rect', 'circle', 'g', 'defs', 'clipPath', 'use'],
@@ -178,26 +425,27 @@
   }
 
   /**
-   * 对卡片容器内的代码块应用 highlight.js 语法高亮，并对超宽公式做自适应缩放防截断
+   * 对卡片容器内的代码块应用 highlight.js 语法高亮，并对超宽独立公式做自适应等比居中缩放防截断
    */
   function enhanceRenderedCardDom(cardBodyEl, hljsInstance) {
     if (!cardBodyEl) return;
 
     if (hljsInstance && typeof hljsInstance.highlightElement === 'function') {
       cardBodyEl.querySelectorAll('pre code').forEach(block => {
-        try {
-          hljsInstance.highlightElement(block);
-        } catch (_) {}
+        if (!block.dataset.highlighted) {
+          try {
+            hljsInstance.highlightElement(block);
+          } catch (_) {}
+        }
       });
     }
 
-    // 自适应等比缩放超长独立公式并精确修正几何包围盒，确保在任何卡片宽度下 100% 水平居中且右侧零裁切
     const maxW = cardBodyEl.clientWidth;
     if (maxW > 80) {
       cardBodyEl.querySelectorAll('.mc-math-block').forEach(box => {
         const innerKatex = box.querySelector('.katex');
         if (!innerKatex) return;
-        // 先还原初始测量态（含重置已存在的 .mc-math-fit 包裹盒尺寸，确保切换宽度或字号时重新精确测量）
+
         const existingFit = box.querySelector('.mc-math-fit');
         if (existingFit) {
           existingFit.style.width = '';
@@ -214,11 +462,10 @@
         const availW = maxW - 8;
 
         if (naturalW > availW && availW > 40) {
-          const ratio = Math.max(0.45, availW / naturalW);
+          const ratio = Math.max(0.42, availW / naturalW);
           const scaledW = Math.floor(naturalW * ratio);
           const scaledH = Math.ceil(naturalH * ratio);
 
-          // 使用精确尺寸居中包裹盒承载 left-top 原点缩放后的公式，杜绝布局盒偏右溢出
           let fitWrap = box.querySelector('.mc-math-fit');
           if (!fitWrap) {
             fitWrap = cardBodyEl.ownerDocument.createElement('div');
@@ -245,7 +492,7 @@
   }
 
   /**
-   * 导出当前卡片舞台为 PNG Blob
+   * 导出指定舞台节点为高清 PNG Blob
    */
   async function exportStageToPngBlob(stageEl, options = {}) {
     if (!stageEl || typeof modernScreenshot === 'undefined') {
@@ -254,7 +501,6 @@
     const scale = options.scale || 2;
     const isTransparent = !!options.transparent;
 
-    // 等待浏览器 WebFont（含 KaTeX woff2）完全加载完毕，杜绝首次导出字体未就绪
     if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
       await document.fonts.ready;
     }
@@ -264,16 +510,44 @@
       type: 'image/png',
       backgroundColor: isTransparent ? null : undefined
     });
-    if (!blob) throw new Error('生成图片数据失败');
+    if (!blob) throw new Error('生成 PNG 图片数据失败');
     return blob;
   }
 
+  /**
+   * 导出指定舞台节点为内嵌数学字体的无损 SVG 矢量 Blob
+   */
+  async function exportStageToSvgBlob(stageEl, options = {}) {
+    if (!stageEl || typeof modernScreenshot === 'undefined') {
+      throw new Error('矢量导出引擎尚未就绪');
+    }
+    const isTransparent = !!options.transparent;
+
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+      await document.fonts.ready;
+    }
+
+    const dataUrl = await modernScreenshot.domToSvg(stageEl, {
+      scale: 1,
+      backgroundColor: isTransparent ? null : undefined
+    });
+    if (!dataUrl) throw new Error('生成 SVG 矢量图失败');
+    const res = await fetch(dataUrl);
+    return await res.blob();
+  }
+
   return {
+    THEME_CATEGORIES,
     CARD_THEMES,
     CARD_BACKDROPS,
+    getThemeById,
     resolveBackdropCss,
+    splitMarkdownIntoSlides,
+    renderThemeChromeHtml,
+    renderCardFooterHtml,
     renderMarkdownWithMathToHtml,
     enhanceRenderedCardDom,
-    exportStageToPngBlob
+    exportStageToPngBlob,
+    exportStageToSvgBlob
   };
 });

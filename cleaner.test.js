@@ -6,7 +6,14 @@
 
 const assert = require('node:assert/strict');
 const { cleanMathText, convertLatexFormula, cleanToMarkdownWithLatex } = require('./cleaner.js');
-const { renderMarkdownWithMathToHtml, CARD_THEMES } = require('./card-renderer.js');
+const {
+  renderMarkdownWithMathToHtml,
+  CARD_THEMES,
+  THEME_CATEGORIES,
+  splitMarkdownIntoSlides,
+  renderThemeChromeHtml,
+  renderCardFooterHtml
+} = require('./card-renderer.js');
 const katex = require('./vendor/katex/katex.min.js');
 const { marked } = require('./vendor/marked.umd.js');
 
@@ -375,8 +382,11 @@ test('23. 卡片渲染保护机制：同一段落多个公式含下划线（z_ct
   assert.ok(!html.includes('<em>'), '公式下划线绝不能泄漏触发 Markdown <em> 斜体');
 });
 
-test('24. 卡片主题系统完整性与 GFM 表格 + 代码块协同渲染验证', () => {
-  assert.equal(CARD_THEMES.length, 6);
+test('24. 14 套分类卡片主题完整性与 GFM 表格 + 代码块协同渲染验证', () => {
+  assert.equal(CARD_THEMES.length, 14);
+  assert.equal(THEME_CATEGORIES.length, 5);
+  const cats = new Set(CARD_THEMES.map(t => t.category));
+  assert.deepEqual([...cats].sort(), ['dark', 'editorial', 'notebook', 'trendy']);
   const md = '## 标题\n\n| 模型 | 损失 |\n|---|---|\n| A | $\\mathcal{L}_1 + \\mathcal{L}_2$ |\n\n```js\nconst cost = "$100";\n```';
   const html = renderMarkdownWithMathToHtml(md, katex, marked, null);
   assert.ok(html.includes('<table>'), '应正确渲染 GFM 表格');
@@ -391,6 +401,48 @@ test('25. 跨多行 $$...$$ 块级公式保护：内部下标（如 \\sqrt{d_k}�
   assert.ok(res.markdown.includes('$z_{\\mathrm{base}}$'), '正文外部的裸 z_base 仍正常提升为公式');
   const html = renderMarkdownWithMathToHtml(res.markdown, katex, marked, null);
   assert.ok(!html.includes('katex-error'), 'KaTeX 渲染跨行公式应零语法错误');
+});
+
+test('26. 多卡横线安全切分（splitMarkdownIntoSlides）：识别顶层 --- 并忽略代码块与表格分隔线', () => {
+  const multiMd = [
+    '# 第一页',
+    '| A | B |',
+    '|---|---|',
+    '| 1 | 2 |',
+    '---',
+    '## 第二页',
+    '```yaml',
+    '---',
+    'key: val',
+    '```',
+    '---',
+    '## 第三页 $x^2$'
+  ].join('\n');
+  const slides = splitMarkdownIntoSlides(multiMd);
+  assert.equal(slides.length, 3);
+  assert.ok(slides[0].includes('|---|---|'), '表格分隔行不应触发分页');
+  assert.ok(slides[1].includes('key: val'), '代码块内部的 --- 不应触发分页');
+  assert.ok(slides[2].includes('第三页'), '第三页内容完整');
+});
+
+test('27. 主题专属结构顶栏渲染（备忘录、方格线圈孔、赛博终端、日系杂志）与 XSS 转义防护', () => {
+  const notesChrome = renderThemeChromeHtml('apple-notes', { showChrome: true, headerText: '' });
+  assert.ok(notesChrome.includes('mc-chrome-notes') && notesChrome.includes('备忘录'));
+
+  const spiralChrome = renderThemeChromeHtml('grid-notebook', { showChrome: true, headerText: '<script>x</script>' });
+  assert.ok(spiralChrome.includes('mc-hole') && spiralChrome.includes('&lt;script&gt;'));
+
+  const termChrome = renderThemeChromeHtml('cyber-terminal', { showChrome: true });
+  assert.ok(termChrome.includes('mc-chrome-terminal') && termChrome.includes('zsh'));
+
+  const magChrome = renderThemeChromeHtml('jp-magazine', { showChrome: true });
+  assert.ok(magChrome.includes('mc-mag-double-rule'));
+});
+
+test('28. 页脚自定义署名与多卡页码角标（默认留空零水印）', () => {
+  assert.equal(renderCardFooterHtml({ footerText: '', showPageNum: true, slideIndex: 0, slideTotal: 1 }), '');
+  const footer = renderCardFooterHtml({ footerText: '@MathClean', showPageNum: true, slideIndex: 1, slideTotal: 3 });
+  assert.ok(footer.includes('@MathClean') && footer.includes('02 / 03'));
 });
 
 console.log(`\n------------------------------------------------------------`);
