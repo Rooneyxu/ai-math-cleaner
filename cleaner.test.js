@@ -5,7 +5,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { cleanMathText, convertLatexFormula, cleanToMarkdownWithLatex } = require('./cleaner.js');
+const { cleanMathText, cleanMathRich, convertLatexFormula, cleanToMarkdownWithLatex } = require('./cleaner.js');
 const {
   renderMarkdownWithMathToHtml,
   CARD_THEMES,
@@ -490,6 +490,51 @@ test('30. 可选「去除空行」功能（removeEmptyLines: true / false）测�
   assert.equal(
     cleanMathText(spacedInput, { removeEmptyLines: true }),
     '第一段：x²\n第二段：ẑ\n第三段结论。'
+  );
+});
+
+test('31. 智能「去除空格」（removeSpaces: true）：清理汉字间、中西文、标点与算符空格，精准保留英文单词与函数空格', () => {
+  const raw = [
+    'C1： 标题由 "Unmeasured gene imputation" 改为 "Held-out gene localization" 。',
+    '模 型 参 数 固定为 $a = \\sin x + ( y - 1 )$，投影至 状态轴 $u$ 。'
+  ].join('\n');
+
+  const out = cleanMathText(raw, { removeSpaces: true });
+  assert.equal(
+    out,
+    [
+      'C1：标题由"Unmeasured gene imputation"改为"Held-out gene localization"。',
+      '模型参数固定为a=sin x+(y−1)，投影至状态轴u。'
+    ].join('\n')
+  );
+});
+
+test('32. Unicode 真上下标模式（subscriptMode: unicode）与纯符号模式（underscore）校验', () => {
+  const tex = '$s_1^{real}, s_2^{real}, \\ldots, s_m^{real}$ 与 $x_{i+1}^{2n} + e^{-x}$ 以及缺字保护 $z_{\\text{ctx}} + f_{\\theta^*}$';
+
+  assert.equal(
+    cleanMathText(tex, { subscriptMode: 'unicode' }),
+    's₁ʳᵉᵃˡ, s₂ʳᵉᵃˡ, ..., sₘʳᵉᵃˡ 与 xᵢ₊₁²ⁿ + e⁻ˣ 以及缺字保护 z_ctx + f_(θ*)'
+  );
+
+  assert.equal(
+    cleanMathText('$x_1^2 + z_{\\text{ctx}}^\\top$', { subscriptMode: 'underscore' }),
+    'x_1^2 + z_ctx^⊤'
+  );
+});
+
+test('33. 富文本真上下标模式（cleanMathRich）：100% 渲染原生 <sub>/<sup> 标签且严格防 XSS', () => {
+  const input = '参数 $f_{\\theta^*}$ 与 $s_1^{real}$ 及 $z_{\\text{ctx}}$，危险标签 <img src=x onerror=alert(1)>';
+  const res = cleanMathRich(input, '', { removeSpaces: true });
+
+  assert.equal(
+    res.html,
+    '参数f<sub>θ<sup>*</sup></sub>与s<sub>1</sub><sup>real</sup>及z<sub>ctx</sub>，危险标签&lt;img src=x onerror=alert(1)&gt;'
+  );
+  assert.ok(res.clipboardHtml.includes('<sub>ctx</sub>'));
+  assert.equal(
+    res.text,
+    '参数f_(θ*)与s₁ʳᵉᵃˡ及z_ctx，危险标签<img src=x onerror=alert(1)>'
   );
 });
 

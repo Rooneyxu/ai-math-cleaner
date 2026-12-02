@@ -102,7 +102,14 @@
   // 在 KaTeX HTML 层可能由 SVG 或 CSS border 绘制而不产生文本字符的修饰符
   const SVG_DROPPABLE_ACCENTS = new Set(['^', 'ˆ', '¯', 'ˉ', '‾', '~', '∼', '˜', '→', '⇀', 'ˇ', '˘']);
 
-  // Unicode 上标字符映射（简单单字符/纯数字正负号场景）
+  // 富文本真上下标内部安全哨兵（PUA 私有区码点，输入清洗前先剥离，杜绝碰撞与 XSS）
+  const RICH_SENTINEL_RE = /[\uE010-\uE013]/g;
+  const RICH_SUB_OPEN = '\uE010';
+  const RICH_SUB_CLOSE = '\uE011';
+  const RICH_SUP_OPEN = '\uE012';
+  const RICH_SUP_CLOSE = '\uE013';
+
+  // Unicode 上标字符映射（默认混合模式：简单数字、正负号与 n/i）
   const SUPERSCRIPT_CHAR_MAP = {
     '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴',
     '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹',
@@ -110,11 +117,31 @@
     'n': 'ⁿ', 'i': 'ⁱ'
   };
 
-  // Unicode 数字下标映射
+  // Unicode 全量真上标映射表（用于 unicode 真上下标模式：覆盖数字、符号、除 q 外全部小写字母、18 个大写字母与常见希腊修饰符）
+  const SUPERSCRIPT_FULL_MAP = Object.assign({}, SUPERSCRIPT_CHAR_MAP, {
+    'a': 'ᵃ', 'b': 'ᵇ', 'c': 'ᶜ', 'd': 'ᵈ', 'e': 'ᵉ', 'f': 'ᶠ', 'g': 'ᵍ', 'h': 'ʰ',
+    'i': 'ⁱ', 'j': 'ʲ', 'k': 'ᵏ', 'l': 'ˡ', 'm': 'ᵐ', 'n': 'ⁿ', 'o': 'ᵒ', 'p': 'ᵖ',
+    'r': 'ʳ', 's': 'ˢ', 't': 'ᵗ', 'u': 'ᵘ', 'v': 'ᵛ', 'w': 'ʷ', 'x': 'ˣ', 'y': 'ʸ', 'z': 'ᶻ',
+    'A': 'ᴬ', 'B': 'ᴮ', 'D': 'ᴰ', 'E': 'ᴱ', 'G': 'ᴳ', 'H': 'ᴴ', 'I': 'ᴵ', 'J': 'ᴶ',
+    'K': 'ᴷ', 'L': 'ᴸ', 'M': 'ᴹ', 'N': 'ᴺ', 'O': 'ᴼ', 'P': 'ᴾ', 'R': 'ᴿ', 'T': 'ᵀ',
+    'U': 'ᵁ', 'V': 'ⱽ', 'W': 'ᵂ',
+    'β': 'ᵝ', 'γ': 'ᵞ', 'δ': 'ᵟ', 'φ': 'ᵠ', 'χ': 'ᵡ',
+    '⊤': '⊤', '⊥': '⊥', '′': '′', '\'': '′', '*': '∗', '∗': '∗'
+  });
+
+  // Unicode 数字下标映射（默认混合模式）
   const SUBSCRIPT_DIGIT_MAP = {
     '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄',
     '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉'
   };
+
+  // Unicode 全量真下标映射表（用于 unicode 真上下标模式：覆盖 Unicode 官方收录的全部数字、符号、17 个拉丁小写与 5 个希腊下标）
+  const SUBSCRIPT_FULL_MAP = Object.assign({}, SUBSCRIPT_DIGIT_MAP, {
+    '+': '₊', '-': '₋', '−': '₋', '=': '₌', '(': '₍', ')': '₎',
+    'a': 'ₐ', 'e': 'ₑ', 'h': 'ₕ', 'i': 'ᵢ', 'j': 'ⱼ', 'k': 'ₖ', 'l': 'ₗ', 'm': 'ₘ',
+    'n': 'ₙ', 'o': 'ₒ', 'p': 'ₚ', 'r': 'ᵣ', 's': 'ₛ', 't': 'ₜ', 'u': 'ᵤ', 'v': 'ᵥ', 'x': 'ₓ',
+    'β': 'ᵦ', 'γ': 'ᵧ', 'ρ': 'ᵨ', 'φ': 'ᵩ', 'χ': 'ᵪ'
+  });
 
   // 巨型算符集合（可带上下限）
   const BIG_OPERATORS = new Set([
@@ -446,32 +473,74 @@
     }).join('');
   }
 
-  function formatSuperscript(supStr) {
+  function tryMapAllChars(str, charMap) {
+    let mapped = '';
+    for (const ch of str) {
+      if (ch === ' ') continue;
+      if (charMap[ch]) {
+        mapped += charMap[ch];
+      } else {
+        return null;
+      }
+    }
+    return mapped || null;
+  }
+
+  function formatSuperscript(supStr, mode = 'smart', emitRichSentinel = false) {
     const s = supStr.trim();
     if (!s) return '';
-    if (s === '⊤' || s === '⊥' || s === '′' || s === '′′' || s === '*' || s === '∗') {
-      return s === '∗' ? '*' : s;
-    }
     if (/^\'+$/.test(s)) {
       return '′'.repeat(s.length);
     }
-    // 纯数字、简单正负号数字（如 2, -1, −1, +2）或单个 n / i（仅当单字符）
-    if (/^[0-9+\-−]+$/.test(s) || s === 'n') {
-      let mapped = '';
-      let ok = true;
-      for (const ch of s) {
-        if (SUPERSCRIPT_CHAR_MAP[ch]) mapped += SUPERSCRIPT_CHAR_MAP[ch];
-        else { ok = false; break; }
-      }
-      if (ok) return mapped;
+    if (s === '′' || s === '′′') {
+      return s;
     }
+
+    if (emitRichSentinel) {
+      const normalizedSup = s === '∗' ? '*' : s;
+      return `${RICH_SUP_OPEN}${normalizedSup}${RICH_SUP_CLOSE}`;
+    }
+
+    if (mode === 'underscore') {
+      const cleanSup = s === '∗' ? '*' : s;
+      if (needsParensForScript(cleanSup)) return `^(${cleanSup})`;
+      return `^${cleanSup}`;
+    }
+
+    if (s === '⊤' || s === '⊥' || s === '*' || s === '∗') {
+      return s === '∗' ? '*' : s;
+    }
+
+    if (mode === 'unicode' || mode === 'rich') {
+      const fullMapped = tryMapAllChars(s, SUPERSCRIPT_FULL_MAP);
+      if (fullMapped) return fullMapped;
+    } else {
+      // 默认 smart 模式：纯数字、正负号数字或单字符 n
+      if (/^[0-9+\-−]+$/.test(s) || s === 'n') {
+        const mapped = tryMapAllChars(s, SUPERSCRIPT_CHAR_MAP);
+        if (mapped) return mapped;
+      }
+    }
+
     if (needsParensForScript(s)) return `^(${s})`;
     return `^${s}`;
   }
 
-  function formatSubscript(subStr, forceUnderscore) {
+  function formatSubscript(subStr, forceUnderscore, mode = 'smart', emitRichSentinel = false) {
     const s = subStr.trim();
     if (!s) return '';
+
+    if (emitRichSentinel) {
+      return `${RICH_SUB_OPEN}${s}${RICH_SUB_CLOSE}`;
+    }
+
+    if (mode === 'unicode' || mode === 'rich') {
+      const fullMapped = tryMapAllChars(s, SUBSCRIPT_FULL_MAP);
+      if (fullMapped) return fullMapped;
+      if (needsParensForScript(s)) return `_(${s})`;
+      return `_${s}`;
+    }
+
     if (!forceUnderscore && /^[0-9]$/.test(s)) {
       return SUBSCRIPT_DIGIT_MAP[s];
     }
@@ -483,9 +552,11 @@
    * 将公式 AST 节点数组渲染为干净的纯文本 Unicode 字符串
    */
   function renderAst(nodes, options = {}) {
-    const subscriptMode = options.subscriptMode || 'smart'; // 'smart' | 'underscore'
-    const compactOps = !!options.compactOperators;
-    const forceUnderscore = subscriptMode === 'underscore' || astHasUnderscoreSubscript(nodes);
+    const subscriptMode = options.subscriptMode || 'smart'; // 'smart' | 'unicode' | 'rich' | 'underscore'
+    const removeSpaces = !!options.removeSpaces;
+    const compactOps = !!options.compactOperators || removeSpaces;
+    const emitRichSentinel = !!options._emitRichSentinel;
+    const forceUnderscore = subscriptMode === 'underscore' || (subscriptMode === 'smart' && astHasUnderscoreSubscript(nodes));
 
     function renderNode(node) {
       if (!node) return '';
@@ -499,10 +570,10 @@
         case 'supsub': {
           const b = renderNode(node.base);
           const subPart = (node.sub && node.sub.length)
-            ? formatSubscript(renderNodeList(node.sub, true), forceUnderscore)
+            ? formatSubscript(renderNodeList(node.sub, true), forceUnderscore, subscriptMode, emitRichSentinel)
             : '';
           const supPart = (node.sup && node.sup.length)
-            ? formatSuperscript(renderNodeList(node.sup, true))
+            ? formatSuperscript(renderNodeList(node.sup, true), subscriptMode, emitRichSentinel)
             : '';
           return `${b}${subPart}${supPart}`;
         }
@@ -620,9 +691,11 @@
             needSpace = true;
           }
         } else if (!tight && compactOps && parts.length > 0) {
-          if (prevIsTok && (prevVal === ',' || prevVal === ';')) {
+          if (!removeSpaces && prevIsTok && (prevVal === ',' || prevVal === ';')) {
             needSpace = true;
-          } else if (prevIsTok && KNOWN_FUNC_NAMES.has(prevVal) && isAlphaNumStart(curVal)) {
+          } else if (prevIsTok && KNOWN_FUNC_NAMES.has(prevVal) && isAlphaNumStart(curVal.replace(RICH_SENTINEL_RE, ''))) {
+            needSpace = true;
+          } else if (isMultiLetterWord(prevVal) && isAlphaNumStart(curVal.replace(RICH_SENTINEL_RE, ''))) {
             needSpace = true;
           }
         }
@@ -1604,8 +1677,13 @@
     if (!lTrim) return rTrim;
     if (!rTrim) return lTrim;
 
-    const lastCh = [...lTrim].pop();
-    const firstCh = [...rTrim][0];
+    const lVisible = lTrim.replace(RICH_SENTINEL_RE, '');
+    const rVisible = rTrim.replace(RICH_SENTINEL_RE, '');
+    if (!lVisible) return rTrim;
+    if (!rVisible) return lTrim;
+
+    const lastCh = [...lVisible].pop();
+    const firstCh = [...rVisible][0];
 
     // 中文全角标点前后不留空格（但保留普通英文引号前等合理空格，以及尊重用户原有的 "C1： 标题" 内部文本，此处仅处理拼接点！）
     if (isCjkPunctuation(firstCh) || firstCh === ')' || firstCh === ']' || firstCh === '}') {
@@ -2068,6 +2146,43 @@
     return merged;
   }
 
+  function isWesternWordChar(ch) {
+    if (!ch) return false;
+    return /^[A-Za-z0-9α-ωΑ-Ωℝℤℕℚℂ𝔼ℙℓℏ\u0300-\u036F\u20D0-\u20FF⁰¹²³⁴⁵⁶⁷⁸⁹ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖʳˢᵗᵘᵛʷˣʸᶻᴬᴮᴰᴱᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿᵀᵁⱽᵂᵝᵞᵟᵠᵡ₀₁₂₃₄₅₆₇₈₉ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓᵦᵧᵨᵩᵪ]$/.test(ch);
+  }
+
+  /**
+   * 智能去除单行多余空格：
+   * 清除汉字间、中西文/公式交界、全角/半角标点周边、括号内侧及运算符两侧空格，
+   * 仅精准保留两个西文/希腊词元之间的必要单空格（如 "Held-out gene"、"sin x"）。
+   */
+  function stripRedundantSpacesLine(line) {
+    if (!line) return '';
+    const collapsed = line.trim().replace(/[ \t]+/g, ' ');
+    if (!collapsed.includes(' ')) return collapsed;
+
+    const chars = [...collapsed];
+    let out = '';
+    for (let i = 0; i < chars.length; i++) {
+      if (chars[i] !== ' ') {
+        out += chars[i];
+        continue;
+      }
+      let lIdx = i - 1;
+      while (lIdx >= 0 && (chars[lIdx] >= '\uE010' && chars[lIdx] <= '\uE013')) lIdx--;
+      let rIdx = i + 1;
+      while (rIdx < chars.length && (chars[rIdx] >= '\uE010' && chars[rIdx] <= '\uE013')) rIdx++;
+
+      const leftCh = lIdx >= 0 ? chars[lIdx] : '';
+      const rightCh = rIdx < chars.length ? chars[rIdx] : '';
+
+      if (isWesternWordChar(leftCh) && isWesternWordChar(rightCh)) {
+        out += ' ';
+      }
+    }
+    return out;
+  }
+
   // ============================================================================
   // 8. 纯文本总入口 cleanMathText(text, options)
   // ============================================================================
@@ -2075,8 +2190,9 @@
   function cleanMathText(input, options = {}) {
     if (!input || typeof input !== 'string') return '';
 
-    // Stage 1: 统一换行符与 NBSP，记录哪些行原本含零宽字符（.vlist-s 线索），随后剥离隐藏控制字符
-    const normalizedNewlines = input.replace(/\r\n?/g, '\n').replace(/\u00A0/g, ' ');
+    // Stage 1: 统一换行符与 NBSP，剥离内部保留哨兵，记录哪些行原本含零宽字符（.vlist-s 线索），随后剥离隐藏控制字符
+    const sanitizedInput = input.replace(RICH_SENTINEL_RE, '');
+    const normalizedNewlines = sanitizedInput.replace(/\r\n?/g, '\n').replace(/\u00A0/g, ' ');
     const rawLines = normalizedNewlines.split('\n');
     const lineMeta = rawLines.map(l => ({
       hadZwsp: /[\u200B\u2060-\u2064\uFEFF]/.test(l)
@@ -2132,9 +2248,12 @@
     // Stage 3: 残余孤立数学斜体还原、同行紧邻重影消除与散落顶标归并
     const cleanedLines = cleanupResidualFragments(outputParagraphs, options);
 
-    // Stage 4: 全文级原始 LaTeX（$...$, $$...$$, \(...\), \[...\]，含跨行单 $...$）解析转换、去行尾空白及可选去空行
+    // Stage 4: 全文级原始 LaTeX（$...$, $$...$$, \(...\), \[...\]，含跨行单 $...$）解析转换、去空格与去空行
     const docWithLatex = replaceInlineAndDisplayLatex(cleanedLines.join('\n'), options);
     let finalLines = docWithLatex.split('\n').map(line => line.replace(/[ \t]+$/g, ''));
+    if (options.removeSpaces) {
+      finalLines = finalLines.map(stripRedundantSpacesLine);
+    }
     if (options.removeEmptyLines) {
       finalLines = finalLines.filter(line => line.trim().length > 0);
     }
@@ -2844,9 +2963,59 @@
       .trim();
   }
 
+  function escapeHtmlForRichOutput(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function sentinelsToSafeSubSupHtml(sentinelText) {
+    const escaped = escapeHtmlForRichOutput(sentinelText);
+    return escaped
+      .replace(/\uE010/g, '<sub>')
+      .replace(/\uE011/g, '</sub>')
+      .replace(/\uE012/g, '<sup>')
+      .replace(/\uE013/g, '</sup>')
+      .replace(/\n/g, '<br>');
+  }
+
+  /**
+   * 生成富文本真上下标输出（含安全转义的 <sub>/<sup> HTML 与 Unicode 真上下标纯文本双通道），
+   * 专为粘贴至 Word / PowerPoint / 飞书 / Notion 设计，彻底突破 Unicode 下标缺字限制。
+   */
+  function cleanMathRich(input, htmlClip = '', options = {}) {
+    if (!input && !htmlClip) {
+      return { text: '', html: '', channel: 'plain' };
+    }
+    const plainOpts = Object.assign({}, options, { subscriptMode: 'unicode', _emitRichSentinel: false });
+    const richOpts = Object.assign({}, options, { subscriptMode: 'rich', _emitRichSentinel: true });
+
+    let plainRes;
+    let richSentinelText = '';
+    if (htmlClip) {
+      plainRes = cleanMathHtml(htmlClip, input, plainOpts);
+      richSentinelText = cleanMathHtml(htmlClip, input, richOpts).text;
+    } else {
+      plainRes = { text: cleanMathText(input, plainOpts), channel: 'plain' };
+      richSentinelText = cleanMathText(input, richOpts);
+    }
+
+    const bodyHtml = sentinelsToSafeSubSupHtml(richSentinelText);
+    return {
+      text: plainRes.text,
+      html: bodyHtml,
+      clipboardHtml: `<div style="font-family:'Segoe UI','Cambria Math','PingFang SC','Microsoft YaHei',sans-serif;font-size:11pt;line-height:1.6;">${bodyHtml}</div>`,
+      channel: plainRes.channel
+    };
+  }
+
   return {
     cleanMathText,
     cleanMathHtml,
+    cleanMathRich,
+    stripRedundantSpacesLine,
     convertLatexFormula,
     normalizeMathChars,
     applyAccent,

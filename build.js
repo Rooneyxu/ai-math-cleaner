@@ -699,6 +699,42 @@ const htmlTemplate = String.raw`<!DOCTYPE html>
       background-color: var(--surface-island);
     }
 
+    /* 富文本真上下标所见即所得预览区 (Word / PPT 专用模式) */
+    .output-rich-area {
+      flex: 1;
+      width: 100%;
+      overflow-y: auto;
+      padding: 16px 18px;
+      color: var(--text-primary);
+      font-family: var(--font-math-text);
+      font-size: 0.94rem;
+      line-height: 1.78;
+      word-wrap: break-word;
+      overflow-wrap: break-word;
+      user-select: text;
+    }
+
+    @media (max-width: 820px) {
+      .output-rich-area { font-size: 16px; }
+    }
+
+    .output-rich-area:empty::before {
+      content: attr(data-placeholder);
+      color: var(--text-muted);
+      opacity: 0.75;
+    }
+
+    .output-rich-area sub,
+    .output-rich-area sup {
+      font-size: 0.74em;
+      line-height: 0;
+      position: relative;
+      vertical-align: baseline;
+    }
+
+    .output-rich-area sup { top: -0.45em; }
+    .output-rich-area sub { bottom: -0.24em; }
+
     /* =========================================================================
        6. 卡片画布大岛 (纯净画室视口 + 友好空状态引导)
        ========================================================================= */
@@ -2078,6 +2114,10 @@ const htmlTemplate = String.raw`<!DOCTYPE html>
               <input type="checkbox" id="optRemoveEmptyLines" />
               去除空行
             </label>
+            <label class="check-label" title="智能清除中英文/公式交界、汉字间、全角标点及运算符两侧空格，精准保留英文单词间必要单空格">
+              <input type="checkbox" id="optRemoveSpaces" />
+              去除空格
+            </label>
             <label class="check-label" title="从网页直接复制时，优先解析原始 KaTeX / MathJax 结构">
               <input type="checkbox" id="optPreferHtml" checked />
               富文本优先
@@ -2086,10 +2126,12 @@ const htmlTemplate = String.raw`<!DOCTYPE html>
 
           <div class="plain-selects">
             <label class="inline-select-label">
-              下标
+              上下标
               <select id="optSubscript" class="bento-select bento-select-sm">
-                <option value="smart">智能一致 (z_ctx / x₁)</option>
-                <option value="underscore">全下划线 (x_1)</option>
+                <option value="smart">默认混合 (z_ctx / x₁)</option>
+                <option value="unicode">Unicode 真上下标 (s₁ʳᵉᵃˡ / xᵢ)</option>
+                <option value="rich">富文本真上下标 (Word / PPT)</option>
+                <option value="underscore">纯符号模式 (x_1 / x^2)</option>
               </select>
             </label>
             <label class="inline-select-label">
@@ -2108,6 +2150,13 @@ const htmlTemplate = String.raw`<!DOCTYPE html>
           spellcheck="false"
           placeholder="清洗后的高可读性纯文本 Unicode 将实时显示在这里（可直接粘贴至 Word / PPT 文本框 / 微信 / 飞书）…"
         ></textarea>
+
+        <div
+          id="outputRichArea"
+          class="output-rich-area"
+          style="display:none;"
+          data-placeholder="富文本真上下标（含原生 <sub> / <sup> 标签）将实时渲染在这里，点击右上角复制即可直接粘贴进 Word / PPT / 飞书 / Notion…"
+        ></div>
 
         <div class="island-foot">
           <span id="outputMeta">0 行 · 0 字符</span>
@@ -2538,6 +2587,7 @@ __CARD_RENDERER_CODE__
       const workspace = document.getElementById('workspace');
       const inputArea = document.getElementById('inputArea');
       const outputArea = document.getElementById('outputArea');
+      const outputRichArea = document.getElementById('outputRichArea');
       const plainViewWrap = document.getElementById('plainViewWrap');
       const cardStudioWrap = document.getElementById('cardStudioWrap');
       const tabPlainMode = document.getElementById('tabPlainMode');
@@ -2554,6 +2604,7 @@ __CARD_RENDERER_CODE__
 
       const optAutoCopy = document.getElementById('optAutoCopy');
       const optRemoveEmptyLines = document.getElementById('optRemoveEmptyLines');
+      const optRemoveSpaces = document.getElementById('optRemoveSpaces');
       const optCardCompactLines = document.getElementById('optCardCompactLines');
       const optPreferHtml = document.getElementById('optPreferHtml');
       const optSubscript = document.getElementById('optSubscript');
@@ -2611,8 +2662,22 @@ __CARD_RENDERER_CODE__
       let inspectorCollapsed = false;
       let lastHtmlClipboard = '';
       let lastPlainForHtml = '';
+      let lastRichPayload = { text: '', html: '', clipboardHtml: '' };
       let toastTimer = null;
       let copyBtnTimer = null;
+
+      function getDefaultCopyBtnText() {
+        return optSubscript.value === 'rich' ? '复制富文本' : '复制纯文本';
+      }
+
+      function syncPlainViewDisplayMode() {
+        const isRich = optSubscript.value === 'rich';
+        outputArea.style.display = isRich ? 'none' : 'block';
+        outputRichArea.style.display = isRich ? 'block' : 'none';
+        if (!btnCopyText.classList.contains('copied')) {
+          btnCopyLabel.textContent = getDefaultCopyBtnText();
+        }
+      }
 
       function syncRatioButtons(val) {
         optAspectRatio.value = val;
@@ -2679,8 +2744,11 @@ __CARD_RENDERER_CODE__
           optRemoveEmptyLines.checked = saved.removeEmptyLines;
           optCardCompactLines.checked = saved.removeEmptyLines;
         }
+        if (typeof saved.removeSpaces === 'boolean') optRemoveSpaces.checked = saved.removeSpaces;
         if (typeof saved.preferHtml === 'boolean') optPreferHtml.checked = saved.preferHtml;
-        if (saved.subscript) optSubscript.value = saved.subscript;
+        if (saved.subscript && ['smart', 'unicode', 'rich', 'underscore'].includes(saved.subscript)) {
+          optSubscript.value = saved.subscript;
+        }
         if (saved.spacing) optSpacing.value = saved.spacing;
         if (saved.activeMode === 'card' || saved.activeMode === 'plain') activeMode = saved.activeMode;
         if (saved.cardTheme && MathCardRenderer.CARD_THEMES.some(t => t.id === saved.cardTheme)) {
@@ -2718,6 +2786,7 @@ __CARD_RENDERER_CODE__
       renderCategoryTabs();
       renderThemePills();
       applyInspectorCollapseState();
+      syncPlainViewDisplayMode();
       switchOutputMode(activeMode, false);
 
       btnToggleInspector.addEventListener('click', () => {
@@ -2763,6 +2832,7 @@ __CARD_RENDERER_CODE__
           localStorage.setItem('ai_math_cleaner_prefs', JSON.stringify(Object.assign({}, prev, {
             autoCopy: optAutoCopy.checked,
             removeEmptyLines: optRemoveEmptyLines.checked,
+            removeSpaces: optRemoveSpaces.checked,
             preferHtml: optPreferHtml.checked,
             subscript: optSubscript.value,
             spacing: optSpacing.value,
@@ -2831,12 +2901,52 @@ __CARD_RENDERER_CODE__
           btnCopyText.classList.remove('copied');
           iconCopyDefault.style.display = 'block';
           iconCopyDone.style.display = 'none';
-          btnCopyLabel.textContent = '复制纯文本';
+          btnCopyLabel.textContent = getDefaultCopyBtnText();
         }, 1600);
       }
 
       async function copyTextToClipboard(text, customMsg) {
         if (!text) return false;
+        const isRich = optSubscript.value === 'rich' && lastRichPayload && lastRichPayload.clipboardHtml;
+
+        if (isRich) {
+          try {
+            if (navigator.clipboard && window.ClipboardItem) {
+              await navigator.clipboard.write([
+                new ClipboardItem({
+                  'text/html': new Blob([lastRichPayload.clipboardHtml], { type: 'text/html' }),
+                  'text/plain': new Blob([text], { type: 'text/plain' })
+                })
+              ]);
+              triggerCopyButtonFeedback();
+              showToast(customMsg || '已复制富文本真上下标（可直接粘贴至 Word / PPT / 飞书）');
+              return true;
+            }
+          } catch (_) {}
+
+          // Range 选区回退复制富文本 HTML
+          try {
+            const prevWrapDisplay = plainViewWrap.style.display;
+            const prevRichDisplay = outputRichArea.style.display;
+            plainViewWrap.style.display = 'flex';
+            outputRichArea.style.display = 'block';
+            const range = document.createRange();
+            range.selectNodeContents(outputRichArea);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            const ok = document.execCommand('copy');
+            sel.removeAllRanges();
+            plainViewWrap.style.display = prevWrapDisplay;
+            outputRichArea.style.display = prevRichDisplay;
+            if (ok) {
+              triggerCopyButtonFeedback();
+              showToast(customMsg || '已复制富文本真上下标（可直接粘贴至 Word / PPT / 飞书）');
+              return true;
+            }
+          } catch (_) {}
+        }
+
         try {
           await navigator.clipboard.writeText(text);
           triggerCopyButtonFeedback();
@@ -2844,9 +2954,12 @@ __CARD_RENDERER_CODE__
           return true;
         } catch (_) {
           const prevWrapDisplay = plainViewWrap.style.display;
+          const prevAreaDisplay = outputArea.style.display;
           plainViewWrap.style.display = 'flex';
+          outputArea.style.display = 'block';
           outputArea.select();
           const ok = document.execCommand('copy');
+          outputArea.style.display = prevAreaDisplay;
           plainViewWrap.style.display = prevWrapDisplay;
           if (ok) {
             triggerCopyButtonFeedback();
@@ -2999,9 +3112,12 @@ __CARD_RENDERER_CODE__
       }
 
       function runTransform(triggerAutoCopy = false) {
+        syncPlainViewDisplayMode();
         const raw = inputArea.value;
         if (!raw) {
           outputArea.value = '';
+          outputRichArea.innerHTML = '';
+          lastRichPayload = { text: '', html: '', clipboardHtml: '' };
           inputMeta.textContent = '0 行 · 0 字符';
           outputMeta.textContent = '0 行 · 0 字符';
           channelBadge.textContent = '等待输入';
@@ -3014,20 +3130,33 @@ __CARD_RENDERER_CODE__
         }
 
         plainStatusDot.classList.add('ready');
+        const subMode = optSubscript.value;
         const opts = {
-          subscriptMode: optSubscript.value,
+          subscriptMode: subMode,
           compactOperators: optSpacing.value === 'compact',
-          removeEmptyLines: optRemoveEmptyLines.checked
+          removeEmptyLines: optRemoveEmptyLines.checked,
+          removeSpaces: optRemoveSpaces.checked
         };
+        const htmlClip = (optPreferHtml.checked && lastHtmlClipboard && raw === lastPlainForHtml) ? lastHtmlClipboard : '';
         let cleaned = '';
         let usedChannel = 'plain';
 
-        if (optPreferHtml.checked && lastHtmlClipboard && raw === lastPlainForHtml) {
-          const res = AIMathCleaner.cleanMathHtml(lastHtmlClipboard, raw, opts);
-          cleaned = res.text;
-          usedChannel = res.channel;
+        if (subMode === 'rich') {
+          const richRes = AIMathCleaner.cleanMathRich(raw, htmlClip, opts);
+          cleaned = richRes.text;
+          usedChannel = richRes.channel;
+          lastRichPayload = richRes;
+          outputRichArea.innerHTML = richRes.html;
         } else {
-          cleaned = AIMathCleaner.cleanMathText(raw, opts);
+          lastRichPayload = { text: '', html: '', clipboardHtml: '' };
+          outputRichArea.innerHTML = '';
+          if (htmlClip) {
+            const res = AIMathCleaner.cleanMathHtml(htmlClip, raw, opts);
+            cleaned = res.text;
+            usedChannel = res.channel;
+          } else {
+            cleaned = AIMathCleaner.cleanMathText(raw, opts);
+          }
         }
 
         outputArea.value = cleaned;
@@ -3036,9 +3165,11 @@ __CARD_RENDERER_CODE__
         inputMeta.textContent = diag.inLines + ' 行 · ' + ([...raw].length) + ' 字符';
         outputMeta.textContent = diag.outLines + ' 行 · ' + ([...cleaned].length) + ' 字符';
 
-        channelBadge.textContent = usedChannel === 'html-dom'
-          ? '网页 DOM 无损通道'
-          : (/(^|[^\\])(\$|\\\(|\\\[)/.test(raw) ? 'LaTeX + 纯文本引擎' : '双层重影清洗引擎');
+        channelBadge.textContent = subMode === 'rich'
+          ? '富文本真上下标 (Word/PPT)'
+          : (usedChannel === 'html-dom'
+            ? '网页 DOM 无损通道'
+            : (/(^|[^\\])(\$|\\\(|\\\[)/.test(raw) ? 'LaTeX + 纯文本引擎' : '双层重影清洗引擎'));
 
         statInvisible.textContent = String(diag.invisible);
         statMathItalic.textContent = String(diag.mathItalics);
@@ -3049,7 +3180,10 @@ __CARD_RENDERER_CODE__
         }
 
         if (triggerAutoCopy && activeMode === 'plain' && optAutoCopy.checked && cleaned) {
-          copyTextToClipboard(cleaned, '已清洗并自动复制纯文本（缝合 ' + diag.mergedLines + ' 行断行）');
+          const autoMsg = subMode === 'rich'
+            ? ('已自动复制富文本真上下标（缝合 ' + diag.mergedLines + ' 行断行）')
+            : ('已清洗并自动复制纯文本（缝合 ' + diag.mergedLines + ' 行断行）');
+          copyTextToClipboard(cleaned, autoMsg);
         }
       }
 
@@ -3299,7 +3433,7 @@ __CARD_RENDERER_CODE__
         runTransform(false);
       });
 
-      [optAutoCopy, optPreferHtml, optSubscript, optSpacing].forEach(el => {
+      [optAutoCopy, optRemoveSpaces, optPreferHtml, optSubscript, optSpacing].forEach(el => {
         el.addEventListener('change', () => {
           savePrefs();
           runTransform(false);
