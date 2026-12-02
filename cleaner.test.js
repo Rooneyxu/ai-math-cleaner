@@ -445,6 +445,54 @@ test('28. 页脚自定义署名与多卡页码角标（默认留空零水印）'
   assert.ok(footer.includes('@MathClean') && footer.includes('02 / 03'));
 });
 
+test('29. 跨多行单 $...$ 与 \\boxed / \\hat 宏联合回归测试（覆盖用户真实截图场景 + 跨行金额防误伤）', () => {
+  const userScreenshotInput = [
+    '训练结束后，模型参数已经固定：',
+    '$f_{\\theta^*}$',
+    '现在输入真实实验测量的蛋白质投影：',
+    '$s_1^{real},s_2^{real},\\ldots,s_m^{real}$',
+    '直接前向传播：',
+    '$\\boxed{',
+    '\\hat X_i=f_{\\theta^*}(s_i^{real})',
+    '}$',
+    '例如：'
+  ].join('\n');
+
+  const plainOut = cleanMathText(userScreenshotInput);
+  const expectedPlain = [
+    '训练结束后，模型参数已经固定：',
+    'f_(θ*)',
+    '现在输入真实实验测量的蛋白质投影：',
+    's_1^real, s_2^real, ..., s_m^real',
+    '直接前向传播：',
+    'X̂_i = f_(θ*)(s_i^real)',
+    '例如：'
+  ].join('\n');
+  assert.equal(plainOut, expectedPlain);
+
+  // 同时校验精美图片卡片模式下 KaTeX 成功渲染出实线方框 .boxed 且零语法错误
+  const mdInfo = cleanToMarkdownWithLatex(userScreenshotInput);
+  const cardHtml = renderMarkdownWithMathToHtml(mdInfo.markdown, katex, marked, null);
+  assert.ok(!cardHtml.includes('katex-error'), '卡片模式渲染跨行 \\boxed 应零错误');
+  assert.ok(cardHtml.includes('fbox'), '卡片模式应生成 KaTeX fbox 实线方框样式');
+
+  // 跨行普通美元金额防误伤校验
+  const currencyText = '第一阶段成本 $100\n第二阶段成本 $200。';
+  assert.equal(cleanMathText(currencyText), currencyText);
+});
+
+test('30. 可选「去除空行」功能（removeEmptyLines: true / false）测试', () => {
+  const spacedInput = '第一段：$x^2$\n\n\n第二段：$\\hat{z}$\n   \n第三段结论。';
+  assert.equal(
+    cleanMathText(spacedInput, { removeEmptyLines: false }),
+    '第一段：x²\n\n\n第二段：ẑ\n\n第三段结论。'
+  );
+  assert.equal(
+    cleanMathText(spacedInput, { removeEmptyLines: true }),
+    '第一段：x²\n第二段：ẑ\n第三段结论。'
+  );
+});
+
 console.log(`\n------------------------------------------------------------`);
 console.log(` 测试汇总：通过 ${passed} 项，失败 ${failed} 项`);
 console.log(`------------------------------------------------------------\n`);

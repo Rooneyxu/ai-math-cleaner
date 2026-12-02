@@ -1095,6 +1095,7 @@
     .mc-body h3 { font-size: 1.1em; }
 
     .mc-body p { margin: 0.7em 0; }
+    .mc-card.compact-lines .mc-body p { margin: 0.2em 0; }
     .mc-body ul, .mc-body ol { margin: 0.68em 0; padding-left: 1.5em; }
     .mc-body li { margin: 0.3em 0; }
     .mc-body strong { font-weight: 700; color: var(--mc-strong); }
@@ -1779,6 +1780,10 @@
         <input type="checkbox" id="optAutoCopy" checked />
         粘贴自动复制文本
       </label>
+      <label class="opt-item" title="清除段落之间的所有空白行，使粘贴进 PPT / Word / 微信的文本更紧凑">
+        <input type="checkbox" id="optRemoveEmptyLines" />
+        去除空行
+      </label>
       <label class="opt-item" title="直接从浏览器网页复制粘贴时，优先提取原始 KaTeX/MathJax 结构">
         <input type="checkbox" id="optPreferHtml" checked />
         网页富文本优先
@@ -2238,7 +2243,8 @@
   const LATEX_FONT_WRAPPERS = new Set([
     'text', 'textbf', 'textit', 'textrm', 'textsf', 'texttt', 'textup', 'textnormal',
     'mathrm', 'mathbf', 'mathit', 'mathsf', 'mathtt', 'mathcal', 'mathscr', 'mathfrak',
-    'boldsymbol', 'bm', 'pmb', 'operatorname', 'mbox', 'hbox'
+    'boldsymbol', 'bm', 'pmb', 'operatorname', 'mbox', 'hbox',
+    'boxed', 'fbox', 'underline'
   ]);
 
   const LATEX_IGNORE_MODIFIERS = new Set([
@@ -3863,6 +3869,15 @@
           return { type: 'tok', val: mapped };
         }
 
+        if (cmd === 'color') {
+          readRawBraceText();
+          return null;
+        }
+        if (cmd === 'textcolor') {
+          readRawBraceText();
+          return parseAtomAsList();
+        }
+
         if (LATEX_FONT_WRAPPERS.has(cmd)) {
           if (cmd.startsWith('text') || cmd === 'mbox' || cmd === 'hbox' || cmd === 'mathrm' || cmd === 'operatorname') {
             const raw = readRawBraceText().trim();
@@ -3903,12 +3918,47 @@
   }
 
   function convertLatexFormula(tex, options) {
-    const ast = parseLatexToAst(tex);
+    const trimmed = tex.trim();
+    // 支持 aligned / align / cases / gather 等多行环境按 \\ 拆行转换
+    const envMatch = trimmed.match(/^\\begin\{(aligned|align\*?|cases|gather\*?|split)\}([\s\S]*?)\\end\{\1\}$/);
+    if (envMatch) {
+      const body = envMatch[2].trim();
+      const rows = body.split(/\\\\/).map(r => r.replace(/&/g, ' ').trim()).filter(Boolean);
+      return rows.map(r => renderAst(parseLatexToAst(r), options)).join('\n');
+    }
+    const ast = parseLatexToAst(trimmed);
     return renderAst(ast, options);
   }
 
   /**
-   * 扫描并替换文本中所有的 $...$, $$...$$, \(...\), \[...\] 原始 LaTeX 片段
+   * 判断单个 $...$ 候选内容是否为合法数学公式（兼容跨多行的 $\boxed{\n...\n}$ 并排除跨行美元金额）
+   */
+  function isValidSingleDollarMath(inner) {
+    if (!inner || !inner.trim()) return false;
+    if (!inner.includes('\n')) {
+      if (/^\d+([.,]\d+)?\s+[a-zA-Z]/.test(inner)) return false;
+      return true;
+    }
+    // 跨行单 $...$ 校验：禁止跨越空行，首部不能是纯金额数字，行数合理，含明确 LaTeX 数学语法且花括号配平
+    if (/\n[ \t]*\n/.test(inner)) return false;
+    if (/^\s*\d+([.,]\d+)?(\s|$)/.test(inner)) return false;
+    const lineCount = inner.split('\n').length;
+    if (lineCount > 16) return false;
+    if (!/[\\^_{}=]/.test(inner)) return false;
+    let depth = 0;
+    for (let i = 0; i < inner.length; i++) {
+      if (inner[i] === '\\') { i++; continue; }
+      if (inner[i] === '{') depth++;
+      else if (inner[i] === '}') {
+        depth--;
+        if (depth < 0) return false;
+      }
+    }
+    return depth === 0;
+  }
+
+  /**
+   * 扫描并替换文本中所有的 $...$, $$...$$, \(...\), \[...\] 原始 LaTeX 片段（支持跨行公式，线性 O(N) 零回溯）
    */
   function replaceInlineAndDisplayLatex(text, options) {
     // 1. 替换 $$...$$ 与 \[...\]
@@ -3922,10 +3972,9 @@
     out = out.replace(/\\\(([\s\S]+?)\\\)/g, (_, inner) => {
       return convertLatexFormula(inner.trim(), options);
     });
-    // 3. 替换行内 $...$（避开转义 \$ 以及明显货币金额如 "$100 and $200"）
-    out = out.replace(/(^|[^\\$])\$(?!\s)([^\n$]+?)(?<!\s)\$/g, (match, prefix, inner) => {
-      // 货币启发式排除：以纯数字金额开头且含普通英文单词空格（如 "$100 to $200"）
-      if (/^\d+([.,]\d+)?\s+[a-zA-Z]/.test(inner)) {
+    // 3. 替换单 $...$（使用互斥字符类 [^$]+ 保证 O(N) 零回溯）
+    out = out.replace(/(^|[^\\$])\$(?![ \t])([^$]+?)(?<![ \t])\$/g, (match, prefix, inner) => {
+      if (!isValidSingleDollarMath(inner)) {
         return match;
       }
       return prefix + convertLatexFormula(inner, options);
@@ -4116,11 +4165,12 @@
     // Stage 3: 残余孤立数学斜体还原、同行紧邻重影消除与散落顶标归并
     const cleanedLines = cleanupResidualFragments(outputParagraphs, options);
 
-    // Stage 4: 原始 LaTeX（$...$, $$...$$, \(...\), \[...\]）解析转换与行尾空白收口
-    const finalLines = cleanedLines.map(line => {
-      const withLatex = replaceInlineAndDisplayLatex(line, options);
-      return withLatex.replace(/[ \t]+$/g, '');
-    });
+    // Stage 4: 全文级原始 LaTeX（$...$, $$...$$, \(...\), \[...\]，含跨行单 $...$）解析转换、去行尾空白及可选去空行
+    const docWithLatex = replaceInlineAndDisplayLatex(cleanedLines.join('\n'), options);
+    let finalLines = docWithLatex.split('\n').map(line => line.replace(/[ \t]+$/g, ''));
+    if (options.removeEmptyLines) {
+      finalLines = finalLines.filter(line => line.trim().length > 0);
+    }
 
     return finalLines.join('\n');
   }
@@ -4509,16 +4559,16 @@
     const cjkCount = (t.match(/[\u4E00-\u9FFF]/g) || []).length;
     if (cjkCount > 4) return false;
     // 必须包含典型 LaTeX 数学反斜杠命令或明确公式上下标结构
-    return /\\(frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|hat|widehat|bar|overline|tilde|widetilde|vec|dot|ddot|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|sigma|tau|phi|varphi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|propto|top|bot|mathbb|mathcal|mathrm|mathbf|text|operatorname|left|right|cdot|times|pm|leq|geq|neq|approx|equiv|in|notin|subset|subseteq|forall|exists|partial|nabla|infty|to|rightarrow|Rightarrow|iff)\b/.test(t);
+    return /\\(boxed|fbox|frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|hat|widehat|bar|overline|tilde|widetilde|vec|dot|ddot|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|sigma|tau|phi|varphi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|propto|top|bot|mathbb|mathcal|mathrm|mathbf|text|operatorname|left|right|cdot|times|pm|leq|geq|neq|approx|equiv|in|notin|subset|subseteq|forall|exists|partial|nabla|infty|to|rightarrow|Rightarrow|iff)\b/.test(t);
   }
 
   /**
    * 在整篇文档的非代码、非已有 $...$ / $$...$$ 区间内，将正文裸露的简单数学记号（如 Δz、z_base、μ_B）平滑提升为行内 $...$ 公式，
-   * 既避免 Markdown 误将两个裸下划线解析为斜体，又绝不触碰跨行 $$...$$ 或代码块内部内容
+   * 既避免 Markdown 误将两个裸下划线解析为斜体，又绝不触碰跨行 $$...$$、跨行 $\boxed{...}$ 或代码块内部内容
    */
   function upgradeBareInlineMathInDoc(docText) {
     if (!docText) return docText;
-    const segments = docText.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$)/g);
+    const segments = docText.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|\$\$[\s\S]+?\$\$|\$(?![ \t])[^$]+?(?<![ \t])\$)/g);
     for (let i = 0; i < segments.length; i += 2) {
       let seg = segments[i];
       if (!seg) continue;
@@ -5216,9 +5266,17 @@
     stage = stage.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => '\n\n' + pushMath(tex, true) + '\n\n');
 
     stage = stage.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => pushMath(tex, false));
-    stage = stage.replace(/(^|[^\\$])\$(?!\s)([^\n$]+?)(?<!\s)\$/g, (match, prefix, tex) => {
-      if (/^\d+([.,]\d+)?\s+[a-zA-Z]/.test(tex)) return match;
-      return prefix + pushMath(tex, false);
+    stage = stage.replace(/(^|[^\\$])\$(?![ \t])([^$]+?)(?<![ \t])\$/g, (match, prefix, tex) => {
+      if (!tex || !tex.trim()) return match;
+      if (!tex.includes('\n')) {
+        if (/^\d+([.,]\d+)?\s+[a-zA-Z]/.test(tex)) return match;
+        return prefix + pushMath(tex, false);
+      }
+      if (/\n[ \t]*\n/.test(tex)) return match;
+      if (/^\s*\d+([.,]\d+)?(\s|$)/.test(tex)) return match;
+      if (tex.split('\n').length > 16 || !/[\\^_{}=]/.test(tex)) return match;
+      const promoteDisplay = /\\(boxed|begin)\b/.test(tex);
+      return prefix + pushMath(tex, promoteDisplay);
     });
 
     stage = stage.replace(/%%MCINLINECODE(\d+)END%%/g, (_, id) => inlineCodeVault[Number(id)]);
@@ -5593,6 +5651,7 @@
       const sampleSelector = document.getElementById('sampleSelector');
 
       const optAutoCopy = document.getElementById('optAutoCopy');
+      const optRemoveEmptyLines = document.getElementById('optRemoveEmptyLines');
       const optPreferHtml = document.getElementById('optPreferHtml');
       const optSubscript = document.getElementById('optSubscript');
       const optSpacing = document.getElementById('optSpacing');
@@ -5691,6 +5750,7 @@
       try {
         const saved = JSON.parse(localStorage.getItem('ai_math_cleaner_prefs') || '{}');
         if (typeof saved.autoCopy === 'boolean') optAutoCopy.checked = saved.autoCopy;
+        if (typeof saved.removeEmptyLines === 'boolean') optRemoveEmptyLines.checked = saved.removeEmptyLines;
         if (typeof saved.preferHtml === 'boolean') optPreferHtml.checked = saved.preferHtml;
         if (saved.subscript) optSubscript.value = saved.subscript;
         if (saved.spacing) optSpacing.value = saved.spacing;
@@ -5734,6 +5794,7 @@
           const prev = JSON.parse(localStorage.getItem('ai_math_cleaner_prefs') || '{}');
           localStorage.setItem('ai_math_cleaner_prefs', JSON.stringify(Object.assign({}, prev, {
             autoCopy: optAutoCopy.checked,
+            removeEmptyLines: optRemoveEmptyLines.checked,
             preferHtml: optPreferHtml.checked,
             subscript: optSubscript.value,
             spacing: optSpacing.value,
@@ -5914,7 +5975,9 @@
           }
 
           const cardEl = document.createElement('article');
-          cardEl.className = 'mc-card' + (optPosterMath.checked ? ' poster-math' : '');
+          cardEl.className = 'mc-card'
+            + (optPosterMath.checked ? ' poster-math' : '')
+            + (optRemoveEmptyLines.checked ? ' compact-lines' : '');
           cardEl.setAttribute('data-card-theme', activeCardTheme);
           cardEl.setAttribute('data-padding', optCardPadding.value);
           cardEl.setAttribute('data-font-override', optFontFamily.value);
@@ -5984,7 +6047,8 @@
 
         const opts = {
           subscriptMode: optSubscript.value,
-          compactOperators: optSpacing.value === 'compact'
+          compactOperators: optSpacing.value === 'compact',
+          removeEmptyLines: optRemoveEmptyLines.checked
         };
         let cleaned = '';
         let usedChannel = 'plain';
@@ -6244,7 +6308,7 @@
         showToast('已载入演示样例，可自由切换 14 套主题或调整版式');
       });
 
-      [optAutoCopy, optPreferHtml, optSubscript, optSpacing].forEach(el => {
+      [optAutoCopy, optRemoveEmptyLines, optPreferHtml, optSubscript, optSpacing].forEach(el => {
         el.addEventListener('change', () => {
           savePrefs();
           runTransform(false);

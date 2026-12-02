@@ -371,9 +371,17 @@
     stage = stage.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => '\n\n' + pushMath(tex, true) + '\n\n');
 
     stage = stage.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => pushMath(tex, false));
-    stage = stage.replace(/(^|[^\\$])\$(?!\s)([^\n$]+?)(?<!\s)\$/g, (match, prefix, tex) => {
-      if (/^\d+([.,]\d+)?\s+[a-zA-Z]/.test(tex)) return match;
-      return prefix + pushMath(tex, false);
+    stage = stage.replace(/(^|[^\\$])\$(?![ \t])([^$]+?)(?<![ \t])\$/g, (match, prefix, tex) => {
+      if (!tex || !tex.trim()) return match;
+      if (!tex.includes('\n')) {
+        if (/^\d+([.,]\d+)?\s+[a-zA-Z]/.test(tex)) return match;
+        return prefix + pushMath(tex, false);
+      }
+      if (/\n[ \t]*\n/.test(tex)) return match;
+      if (/^\s*\d+([.,]\d+)?(\s|$)/.test(tex)) return match;
+      if (tex.split('\n').length > 16 || !/[\\^_{}=]/.test(tex)) return match;
+      const promoteDisplay = /\\(boxed|begin)\b/.test(tex);
+      return prefix + pushMath(tex, promoteDisplay);
     });
 
     stage = stage.replace(/%%MCINLINECODE(\d+)END%%/g, (_, id) => inlineCodeVault[Number(id)]);

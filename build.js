@@ -1123,6 +1123,7 @@ const htmlTemplate = `<!DOCTYPE html>
     .mc-body h3 { font-size: 1.1em; }
 
     .mc-body p { margin: 0.7em 0; }
+    .mc-card.compact-lines .mc-body p { margin: 0.2em 0; }
     .mc-body ul, .mc-body ol { margin: 0.68em 0; padding-left: 1.5em; }
     .mc-body li { margin: 0.3em 0; }
     .mc-body strong { font-weight: 700; color: var(--mc-strong); }
@@ -1807,6 +1808,10 @@ const htmlTemplate = `<!DOCTYPE html>
         <input type="checkbox" id="optAutoCopy" checked />
         粘贴自动复制文本
       </label>
+      <label class="opt-item" title="清除段落之间的所有空白行，使粘贴进 PPT / Word / 微信的文本更紧凑">
+        <input type="checkbox" id="optRemoveEmptyLines" />
+        去除空行
+      </label>
       <label class="opt-item" title="直接从浏览器网页复制粘贴时，优先提取原始 KaTeX/MathJax 结构">
         <input type="checkbox" id="optPreferHtml" checked />
         网页富文本优先
@@ -2256,6 +2261,7 @@ ${cardRendererCode}
       const sampleSelector = document.getElementById('sampleSelector');
 
       const optAutoCopy = document.getElementById('optAutoCopy');
+      const optRemoveEmptyLines = document.getElementById('optRemoveEmptyLines');
       const optPreferHtml = document.getElementById('optPreferHtml');
       const optSubscript = document.getElementById('optSubscript');
       const optSpacing = document.getElementById('optSpacing');
@@ -2354,6 +2360,7 @@ ${cardRendererCode}
       try {
         const saved = JSON.parse(localStorage.getItem('ai_math_cleaner_prefs') || '{}');
         if (typeof saved.autoCopy === 'boolean') optAutoCopy.checked = saved.autoCopy;
+        if (typeof saved.removeEmptyLines === 'boolean') optRemoveEmptyLines.checked = saved.removeEmptyLines;
         if (typeof saved.preferHtml === 'boolean') optPreferHtml.checked = saved.preferHtml;
         if (saved.subscript) optSubscript.value = saved.subscript;
         if (saved.spacing) optSpacing.value = saved.spacing;
@@ -2397,6 +2404,7 @@ ${cardRendererCode}
           const prev = JSON.parse(localStorage.getItem('ai_math_cleaner_prefs') || '{}');
           localStorage.setItem('ai_math_cleaner_prefs', JSON.stringify(Object.assign({}, prev, {
             autoCopy: optAutoCopy.checked,
+            removeEmptyLines: optRemoveEmptyLines.checked,
             preferHtml: optPreferHtml.checked,
             subscript: optSubscript.value,
             spacing: optSpacing.value,
@@ -2577,7 +2585,9 @@ ${cardRendererCode}
           }
 
           const cardEl = document.createElement('article');
-          cardEl.className = 'mc-card' + (optPosterMath.checked ? ' poster-math' : '');
+          cardEl.className = 'mc-card'
+            + (optPosterMath.checked ? ' poster-math' : '')
+            + (optRemoveEmptyLines.checked ? ' compact-lines' : '');
           cardEl.setAttribute('data-card-theme', activeCardTheme);
           cardEl.setAttribute('data-padding', optCardPadding.value);
           cardEl.setAttribute('data-font-override', optFontFamily.value);
@@ -2647,7 +2657,8 @@ ${cardRendererCode}
 
         const opts = {
           subscriptMode: optSubscript.value,
-          compactOperators: optSpacing.value === 'compact'
+          compactOperators: optSpacing.value === 'compact',
+          removeEmptyLines: optRemoveEmptyLines.checked
         };
         let cleaned = '';
         let usedChannel = 'plain';
@@ -2907,7 +2918,7 @@ ${cardRendererCode}
         showToast('已载入演示样例，可自由切换 14 套主题或调整版式');
       });
 
-      [optAutoCopy, optPreferHtml, optSubscript, optSpacing].forEach(el => {
+      [optAutoCopy, optRemoveEmptyLines, optPreferHtml, optSubscript, optSpacing].forEach(el => {
         el.addEventListener('change', () => {
           savePrefs();
           runTransform(false);
