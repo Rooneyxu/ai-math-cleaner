@@ -367,6 +367,10 @@
       return `%%MCINLINECODE${idx}END%%`;
     });
 
+    stage = stage.replace(/\\begin\{(equation\*?|align\*?|gather\*?)\}([\s\S]+?)\\end\{\1\}/g, (full, env, inner) => {
+      const body = env.startsWith('equation') ? inner.replace(/\\label\{[^}]*\}/g, '').trim() : full;
+      return '\n\n' + pushMath(body, true) + '\n\n';
+    });
     stage = stage.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => '\n\n' + pushMath(tex, true) + '\n\n');
     stage = stage.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => '\n\n' + pushMath(tex, true) + '\n\n');
 
@@ -544,6 +548,74 @@
     return await res.blob();
   }
 
+  /**
+   * 按指定的 6 种 LaTeX 定界符格式包装公式源码
+   * formatMode: 'raw' | 'inline-dollar' | 'display-dollar' | 'inline-paren' | 'display-bracket' | 'equation'
+   */
+  function formatLatexWithDelimiter(tex, formatMode = 'raw') {
+    let core = String(tex || '').trim();
+    if (!core) return '';
+
+    // 剥离可能已包裹的外层定界符，统一拿到纯净内核再按目标格式包裹
+    if (core.startsWith('$$') && core.endsWith('$$') && core.length > 4) {
+      core = core.slice(2, -2).trim();
+    } else if (core.startsWith('$') && core.endsWith('$') && core.length > 2) {
+      core = core.slice(1, -1).trim();
+    } else if (core.startsWith('\\[') && core.endsWith('\\]')) {
+      core = core.slice(2, -2).trim();
+    } else if (core.startsWith('\\(') && core.endsWith('\\)')) {
+      core = core.slice(2, -2).trim();
+    } else {
+      const eqMatch = core.match(/^\\begin\{equation\*?\}([\s\S]*?)\\end\{equation\*?\}$/);
+      if (eqMatch) core = eqMatch[1].trim();
+    }
+
+    switch (formatMode) {
+      case 'inline-dollar':
+        return `$${core}$`;
+      case 'display-dollar':
+        return core.includes('\n') ? `$$\n${core}\n$$` : `$$ ${core} $$`;
+      case 'inline-paren':
+        return `\\(${core}\\)`;
+      case 'display-bracket':
+        return core.includes('\n') ? `\\[\n${core}\n\\]` : `\\[ ${core} \\]`;
+      case 'equation':
+        return `\\begin{equation}\n${core}\n\\end{equation}`;
+      case 'raw':
+      default:
+        return core;
+    }
+  }
+
+  /**
+   * 将单条 LaTeX 公式转换为 Microsoft Word / WPS 原生可直接粘贴识别的纯净 MathML XML
+   * （剥离外层 span 与 KaTeX 附带的 <annotation> 源码尾巴，防止粘贴进 Word 时出现残留源码字符串）
+   */
+  function latexToWordMathML(tex, katexInstance) {
+    const core = formatLatexWithDelimiter(tex, 'raw');
+    if (!core || !katexInstance || typeof katexInstance.renderToString !== 'function') {
+      return '';
+    }
+    const rawHtml = katexInstance.renderToString(core, {
+      output: 'mathml',
+      displayMode: true,
+      throwOnError: false,
+      strict: false,
+      trust: false
+    });
+    const mathMatch = rawHtml.match(/<math[\s\S]*?<\/math>/);
+    if (!mathMatch) return '';
+
+    let mathXml = mathMatch[0]
+      .replace(/<annotation(?:-xml)?[\s\S]*?<\/annotation(?:-xml)?>/g, '')
+      .replace(/<semantics>\s*([\s\S]*?)\s*<\/semantics>/g, '$1');
+
+    if (!/xmlns=/.test(mathXml)) {
+      mathXml = mathXml.replace('<math', '<math xmlns="http://www.w3.org/1998/Math/MathML"');
+    }
+    return mathXml.trim();
+  }
+
   return {
     THEME_CATEGORIES,
     CARD_THEMES,
@@ -556,6 +628,8 @@
     renderMarkdownWithMathToHtml,
     enhanceRenderedCardDom,
     exportStageToPngBlob,
-    exportStageToSvgBlob
+    exportStageToSvgBlob,
+    formatLatexWithDelimiter,
+    latexToWordMathML
   };
 });

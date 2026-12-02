@@ -438,6 +438,10 @@
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
 
+    .workspace[data-mode="formula"] {
+      grid-template-columns: minmax(290px, 0.82fr) minmax(460px, 1.38fr);
+    }
+
     .workspace[data-mode="card"] {
       grid-template-columns: minmax(280px, 0.85fr) minmax(460px, 1.5fr) 316px;
     }
@@ -447,7 +451,13 @@
     }
 
     .workspace[data-mode="plain"] .inspector-island,
+    .workspace[data-mode="formula"] .inspector-island,
     .workspace[data-mode="card"][data-inspector="collapsed"] .inspector-island {
+      display: none;
+    }
+
+    /* 局部上色快捷条仅在纯净公式图与知识卡片模式下展示 */
+    .workspace[data-mode="plain"] .color-hl-bar {
       display: none;
     }
 
@@ -706,6 +716,263 @@
 
     .output-rich-area sup { top: -0.45em; }
     .output-rich-area sub { bottom: -0.24em; }
+
+    /* =========================================================================
+       5b. 左侧公式局部高亮上色条 & 中间「纯净公式图 (贴PPT)」专精工坊
+       ========================================================================= */
+    .color-hl-bar {
+      margin: 8px 14px 0;
+      padding: 6px 11px;
+      border-radius: 10px;
+      background: var(--surface-grouped);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .hl-swatches {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .hl-dot-btn {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255, 255, 255, 0.75);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+      cursor: pointer;
+      transition: transform 0.14s ease;
+    }
+
+    .hl-dot-btn:hover {
+      transform: scale(1.16);
+    }
+
+    .hl-clear-btn {
+      border: none;
+      background: var(--surface-island);
+      color: var(--text-secondary);
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.73rem;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .hl-clear-btn:hover {
+      color: var(--danger);
+      border-color: var(--danger-soft);
+    }
+
+    .formula-studio-wrap {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .formula-studio-wrap.active {
+      display: flex;
+    }
+
+    .formula-prefs-bar {
+      margin: 10px 14px 0;
+      padding: 8px 12px;
+      border-radius: var(--radius-group);
+      background: var(--surface-grouped);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      font-size: 0.77rem;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .f-pref-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .mini-seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 8px;
+      background: var(--surface-island);
+      border: 1px solid var(--border-subtle);
+      gap: 2px;
+    }
+
+    .mini-seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .mini-seg-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .fg-color-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      cursor: pointer;
+      position: relative;
+      transition: transform 0.12s ease;
+    }
+
+    .fg-color-dot.active {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .formula-list-viewport {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 14px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .formula-items-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .formula-tile {
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      background: var(--surface-island);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.025);
+    }
+
+    .formula-preview-well {
+      padding: 22px 18px;
+      overflow-x: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: var(--surface-canvas);
+      background-image:
+        linear-gradient(45deg, var(--checker-b) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--checker-b) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--checker-b) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--checker-b) 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    }
+
+    /* 当公式字色选为纯白字时，自动将预览槽切为暗夜棋盘格，确保白字公式一目了然 */
+    .formula-preview-well.dark-well {
+      background-color: #16181d;
+      background-image:
+        linear-gradient(45deg, #22252d 25%, transparent 25%),
+        linear-gradient(-45deg, #22252d 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #22252d 75%),
+        linear-gradient(-45deg, transparent 75%, #22252d 75%);
+    }
+
+    /* 真正被截图导出的纯净无框公式节点 (.pure-formula-stage) —— 紧贴字形 fit-content 零外框零阴影 */
+    .pure-formula-stage {
+      display: inline-block;
+      width: fit-content;
+      max-width: none;
+      line-height: 1.35;
+    }
+
+    .pure-formula-stage[data-fpad="tight"] { padding: 10px 16px; }
+    .pure-formula-stage[data-fpad="normal"] { padding: 20px 28px; }
+
+    .pure-formula-stage .katex-display {
+      margin: 0 !important;
+    }
+
+    .formula-tile-bar {
+      padding: 8px 12px;
+      background: var(--surface-grouped);
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .formula-code-preview {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .formula-idx-pill {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--surface-island);
+      border: 1px solid var(--border-subtle);
+      flex-shrink: 0;
+    }
+
+    .formula-tex-snippet {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .formula-tile-actions {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-xs {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      background: var(--surface-island);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .btn-xs.btn-primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: #ffffff;
+    }
 
     /* =========================================================================
        6. 卡片画布大岛 (纯净画室视口 + 友好空状态引导)
@@ -1972,15 +2239,19 @@
       <span class="brand-tagline">AI 公式乱码清洗与多主题卡片工坊</span>
     </div>
 
-    <!-- 中央 macOS 分段模式切换器 -->
+    <!-- 中央 macOS 三段模式切换器 -->
     <div class="seg-control" role="tablist" aria-label="工作台输出模式">
       <button id="tabPlainMode" type="button" class="seg-btn active" role="tab" aria-selected="true">
         <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
         纯文本清洗
       </button>
+      <button id="tabFormulaMode" type="button" class="seg-btn" role="tab" aria-selected="false">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10l-5 5 5 5H4"/><path d="M17 13l4 4m0-4-4 4"/></svg>
+        纯净公式图 (贴PPT)
+      </button>
       <button id="tabCardMode" type="button" class="seg-btn" role="tab" aria-selected="false">
         <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2.5"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>
-        精美图片卡片
+        精美知识卡片
       </button>
     </div>
 
@@ -1989,10 +2260,11 @@
       <select id="sampleSelector" class="bento-select" aria-label="载入演示样例">
         <option value="">载入样例…</option>
         <option value="benchmark">样例 1：网页复制重影乱码还原</option>
-        <option value="cardShowcase">样例 2：论文公式 + 代码 + 三线表</option>
-        <option value="multiCarousel">样例 3：小红书多页卡片 (--- 拆分)</option>
-        <option value="posterFormula">样例 4：单条核心公式海报特写</option>
-        <option value="advanced">样例 5：分式、上下标与根式乱码</option>
+        <option value="purePptFormula">样例 2：纯净无框公式贴片 (贴PPT)</option>
+        <option value="cardShowcase">样例 3：论文多公式 + 代码 + 三线表</option>
+        <option value="multiCarousel">样例 4：小红书多页卡片 (--- 拆分)</option>
+        <option value="posterFormula">样例 5：ELBO 变分下界核心公式</option>
+        <option value="advanced">样例 6：分式、上下标与根式乱码</option>
       </select>
 
       <button id="btnPasteClean" type="button" class="btn" title="读取系统剪贴板并自动转换">
@@ -2031,6 +2303,19 @@
             </svg>
             清空
           </button>
+        </div>
+      </div>
+
+      <!-- 公式局部重点高亮上色条（处于纯净公式图 / 精美卡片模式时显示） -->
+      <div id="colorHighlightBar" class="color-hl-bar">
+        <span>框选公式子串一键上色（适合 PPT 讲重点）</span>
+        <div class="hl-swatches">
+          <button type="button" class="hl-dot-btn" data-hl-color="#e11d48" style="background:#e11d48;" title="将选中公式标为学术绯红" aria-label="学术绯红"></button>
+          <button type="button" class="hl-dot-btn" data-hl-color="#2563eb" style="background:#2563eb;" title="将选中公式标为科技深蓝" aria-label="科技深蓝"></button>
+          <button type="button" class="hl-dot-btn" data-hl-color="#059669" style="background:#059669;" title="将选中公式标为翡翠森绿" aria-label="翡翠森绿"></button>
+          <button type="button" class="hl-dot-btn" data-hl-color="#d97706" style="background:#d97706;" title="将选中公式标为琥珀暖橙" aria-label="琥珀暖橙"></button>
+          <button type="button" class="hl-dot-btn" data-hl-color="#7c3aed" style="background:#7c3aed;" title="将选中公式标为暮光紫" aria-label="暮光紫"></button>
+          <button type="button" id="btnClearHighlight" class="hl-clear-btn" title="清除选中区域（或全文）的 \\textcolor 颜色标记">清除上色</button>
         </div>
       </div>
 
@@ -2137,6 +2422,104 @@
             <span>还原斜体 <strong id="statMathItalic">0</strong></span>
             <span>缝合断行 <strong id="statMergedLines">0</strong></span>
           </div>
+        </div>
+      </div>
+
+      <!-- 视图 M：纯净公式图 (贴PPT) · 一式一图 + Word MathML + 6种 LaTeX 工坊 -->
+      <div id="formulaStudioWrap" class="formula-studio-wrap">
+        <div class="island-head">
+          <div class="island-title-group">
+            <span id="formulaStatusDot" class="status-dot" aria-hidden="true"></span>
+            <span class="island-title">纯净无框公式贴片</span>
+            <span id="formulaCountBadge" class="island-sub-pill">等待输入</span>
+          </div>
+
+          <div class="island-actions">
+            <select id="optFormulaScale" class="bento-select bento-select-sm" aria-label="选择纯净公式导出规格">
+              <option value="png-4">PNG 4x 投影超清</option>
+              <option value="png-3">PNG 3x 印刷高清</option>
+              <option value="svg">SVG 无损矢量</option>
+            </select>
+
+            <button id="btnDownloadAllFormulas" type="button" class="btn btn-primary" title="导出纯净无框公式图片">
+              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span id="downloadAllFormulasLabel">下载公式图</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="formula-prefs-bar">
+          <div class="f-pref-group">
+            <span>底色</span>
+            <div id="formulaBgSeg" class="mini-seg" role="group" aria-label="纯净公式背景">
+              <button type="button" class="mini-seg-btn active" data-fbg="white">纯白底</button>
+              <button type="button" class="mini-seg-btn" data-fbg="transparent">全透明底</button>
+            </div>
+
+            <span>字色</span>
+            <div id="formulaColorSeg" class="hl-swatches" role="group" aria-label="纯净公式文字颜色">
+              <button type="button" class="fg-color-dot active" data-ffg="#000000" style="background:#000000;" title="经典纯黑（适合白底 / 浅色 PPT）" aria-label="经典纯黑"></button>
+              <button type="button" class="fg-color-dot" data-ffg="#1e293b" style="background:#1e293b;" title="柔和深石板灰" aria-label="柔和深石板灰"></button>
+              <button type="button" class="fg-color-dot" data-ffg="#ffffff" style="background:#ffffff;" title="纯白字（配合全透明底贴入深蓝/纯黑 PPT）" aria-label="纯白字"></button>
+            </div>
+
+            <label class="inline-select-label">
+              字号
+              <select id="optFormulaFontSize" class="bento-select bento-select-sm">
+                <option value="20">紧凑 20px</option>
+                <option value="24" selected>标准 24px</option>
+                <option value="30">大号 30px</option>
+                <option value="38">特大 38px</option>
+              </select>
+            </label>
+
+            <label class="inline-select-label">
+              裁切
+              <select id="optFormulaPadding" class="bento-select bento-select-sm">
+                <option value="tight" selected>紧贴边缘</option>
+                <option value="normal">适度留白</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="f-pref-group">
+            <label class="inline-select-label" title="点击下方『复制 LaTeX』按钮时使用的外层包裹格式">
+              LaTeX 格式
+              <select id="optLatexFormat" class="bento-select bento-select-sm">
+                <option value="raw">无特殊附加</option>
+                <option value="inline-dollar">$ ... $ 格式</option>
+                <option value="display-dollar" selected>$$ ... $$ 格式</option>
+                <option value="inline-paren">\( ... \) 格式</option>
+                <option value="display-bracket">\[ ... \] 格式</option>
+                <option value="equation">\begin{equation} ... \end{equation} 格式</option>
+              </select>
+            </label>
+
+            <label class="check-label" title="粘贴整篇长文时，勾选后仅提取块级主公式，过滤单字母行内符号">
+              <input type="checkbox" id="optOnlyBlockFormula" />
+              仅大公式
+            </label>
+          </div>
+        </div>
+
+        <div id="formulaListViewport" class="formula-list-viewport">
+          <div id="formulaEmptyHint" class="card-empty-card">
+            <div class="empty-icon-box" aria-hidden="true">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M4 7h10l-5 5 5 5H4"/><path d="M17 13l4 4m0-4-4 4"/></svg>
+            </div>
+            <h3>一式一图 · 紧贴裁切纯净公式 &amp; Word 原生公式直通车</h3>
+            <p>粘贴单条公式或整段 AI 推导，自动提取每条公式生成零外框、零阴影的 4x 超清公式图，并支持一键复制为 Word 可编辑公式 (MathML) 与 6 种 LaTeX 格式。</p>
+            <div class="empty-quick-actions">
+              <button type="button" class="btn" data-quick-sample="purePptFormula">体验单条纯净公式 (贴PPT)</button>
+              <button type="button" class="btn" data-quick-sample="cardShowcase">体验论文多公式自动拆图</button>
+            </div>
+          </div>
+
+          <div id="formulaItemsList" class="formula-items-list" style="display:none;"></div>
         </div>
       </div>
 
@@ -4370,9 +4753,13 @@
           return { type: 'tok', val: mapped };
         }
 
-        if (cmd === 'color') {
+        if (cmd === 'color' || cmd === 'label') {
           readRawBraceText();
           return null;
+        }
+        if (cmd === 'tag') {
+          const tagTxt = readRawBraceText().trim();
+          return tagTxt ? { type: 'tok', val: ` (${tagTxt})` } : null;
         }
         if (cmd === 'textcolor') {
           readRawBraceText();
@@ -4420,7 +4807,11 @@
 
   function convertLatexFormula(tex, options) {
     const trimmed = tex.trim();
-    // 支持 aligned / align / cases / gather 等多行环境按 \\ 拆行转换
+    // 支持 equation / aligned / align / cases / gather 等环境转换
+    const eqMatch = trimmed.match(/^\\begin\{equation\*?\}([\s\S]*?)\\end\{equation\*?\}$/);
+    if (eqMatch) {
+      return convertLatexFormula(eqMatch[1], options);
+    }
     const envMatch = trimmed.match(/^\\begin\{(aligned|align\*?|cases|gather\*?|split)\}([\s\S]*?)\\end\{\1\}$/);
     if (envMatch) {
       const body = envMatch[2].trim();
@@ -4462,8 +4853,13 @@
    * 扫描并替换文本中所有的 $...$, $$...$$, \(...\), \[...\] 原始 LaTeX 片段（支持跨行公式，线性 O(N) 零回溯）
    */
   function replaceInlineAndDisplayLatex(text, options) {
+    // 0. 替换顶层 \begin{equation|align|gather} ... \end{...}
+    let out = text.replace(/\\begin\{(equation\*?|align\*?|gather\*?|cases)\}([\s\S]+?)\\end\{\1\}/g, (full, env, inner) => {
+      if (env.startsWith('equation')) return convertLatexFormula(inner.trim(), options);
+      return convertLatexFormula(full, options);
+    });
     // 1. 替换 $$...$$ 与 \[...\]
-    let out = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => {
+    out = out.replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => {
       return convertLatexFormula(inner.trim(), options);
     });
     out = out.replace(/\\\[([\s\S]+?)\\\]/g, (_, inner) => {
@@ -5114,14 +5510,18 @@
   function isBareLatexFormula(text) {
     const t = text.trim();
     if (!t) return false;
-    // 若已包含 Markdown 块语法或显式 $ / \( / \[ 定界符，按常规混排文档处理
     if (/(^|\n)\s*(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+|```|\|.*\|)/.test(t)) return false;
-    if (/(\$\$|\$[^\s$]|\\\(|\\\[)/.test(t)) return false;
-    // 若含较多连续汉字（如超过 4 个汉字的自然语言句子），不是纯裸公式
+    if (/(\$\$|\$[^\s$]|\\\(|\\\[|\\begin\{equation)/.test(t)) return false;
     const cjkCount = (t.match(/[\u4E00-\u9FFF]/g) || []).length;
     if (cjkCount > 4) return false;
-    // 必须包含典型 LaTeX 数学反斜杠命令或明确公式上下标结构
-    return /\\(boxed|fbox|frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|hat|widehat|bar|overline|tilde|widetilde|vec|dot|ddot|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|sigma|tau|phi|varphi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|propto|top|bot|mathbb|mathcal|mathrm|mathbf|text|operatorname|left|right|cdot|times|pm|leq|geq|neq|approx|equiv|in|notin|subset|subseteq|forall|exists|partial|nabla|infty|to|rightarrow|Rightarrow|iff)\b/.test(t);
+    if (/\\(boxed|fbox|frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|hat|widehat|bar|overline|tilde|widetilde|vec|dot|ddot|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|sigma|tau|phi|varphi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|propto|top|bot|mathbb|mathcal|mathrm|mathbf|text|textcolor|color|operatorname|left|right|cdot|times|pm|leq|le|geq|ge|neq|ne|approx|equiv|in|notin|subset|subseteq|forall|exists|partial|nabla|infty|to|rightarrow|Rightarrow|xrightarrow|xleftarrow|xleftrightarrow|xRightarrow|xLeftarrow|overset|underset|stackrel|iff|begin)\b/.test(t)) {
+      return true;
+    }
+    // 兼容无反斜杠但明确为单行纯数学表达式的场景（如 E = mc^2, Perf_lin(Z) <= I(Y; Z)）
+    if (!t.includes('\n') && cjkCount === 0 && t.length <= 120 && /[\^_=≤≥≠≈∝∈∑∫]/.test(t) && !/[A-Za-z]{10,}\s+[A-Za-z]{4,}/.test(t)) {
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -5257,6 +5657,10 @@
     });
 
     let md = processedLines.join('\n');
+    md = md.replace(/\\begin\{equation\*?\}([\s\S]+?)\\end\{equation\*?\}/g, (_, inner) => {
+      const cleanedInner = inner.replace(/\\label\{[^}]*\}/g, '').trim();
+      return `\n$$\n${cleanedInner}\n$$\n`;
+    });
     md = md.replace(/\\\[([\s\S]+?)\\\]/g, (_, inner) => `\n$$\n${inner.trim()}\n$$\n`);
     md = md.replace(/\\\(([\s\S]+?)\\\)/g, (_, inner) => `$${inner.trim()}$`);
     md = upgradeBareInlineMathInDoc(md);
@@ -5487,6 +5891,65 @@
     };
   }
 
+  /**
+   * 按文档原始出现顺序提取 Markdown 中所有数学公式（服务于「纯净公式图 · 一式一图」工作台）
+   */
+  function extractFormulasFromMarkdown(markdown) {
+    if (!markdown || !markdown.trim()) return [];
+    const vault = [];
+    function stash(tex, displayMode) {
+      const cleaned = (tex || '').replace(/\\label\{[^}]*\}/g, '').trim();
+      if (!cleaned) return '';
+      const id = vault.length;
+      vault.push({ tex: cleaned, displayMode: !!displayMode });
+      return `%%MCEXTRACT_${id}%%`;
+    }
+
+    // 1. 处理代码块（math/latex/katex 代码块提取为独立公式，普通代码块屏蔽忽略）
+    let stage = markdown.replace(/```([A-Za-z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g, (_, lang, body) => {
+      const lower = (lang || '').toLowerCase();
+      if (lower === 'math' || lower === 'latex' || lower === 'katex') {
+        return stash(body, true);
+      }
+      return '';
+    });
+
+    // 2. 屏蔽行内反引号代码
+    stage = stage.replace(/`[^`\n]+`/g, '');
+
+    // 3. 提取各类块级与行内公式
+    stage = stage.replace(/\\begin\{(equation\*?|align\*?|gather\*?|cases)\}([\s\S]+?)\\end\{\1\}/g, (full, env, inner) => {
+      return env.startsWith('equation') ? stash(inner, true) : stash(full, true);
+    });
+    stage = stage.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => stash(tex, true));
+    stage = stage.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => stash(tex, true));
+    stage = stage.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => stash(tex, false));
+    stage = stage.replace(/(^|[^\\$])\$(?![ \t])([^$]+?)(?<![ \t])\$/g, (match, prefix, tex) => {
+      if (!isValidSingleDollarMath(tex)) return match;
+      const promoteDisplay = /\\(boxed|begin)\b/.test(tex) || tex.includes('\n');
+      return prefix + stash(tex, promoteDisplay);
+    });
+
+    // 4. 按原文物理出现顺序收集提取结果
+    const ordered = [];
+    const orderRe = /%%MCEXTRACT_(\d+)%%/g;
+    let m;
+    while ((m = orderRe.exec(stage)) !== null) {
+      const item = vault[Number(m[1])];
+      if (item) ordered.push(item);
+    }
+
+    // 兜底：若用户直接输入了一条简短无 $ 的纯式子（如 a + b = c），将其整体作为单条公式预览
+    if (ordered.length === 0) {
+      const trimmed = markdown.trim();
+      if (trimmed && trimmed.split('\n').length <= 6 && trimmed.length <= 240) {
+        ordered.push({ tex: trimmed, displayMode: true });
+      }
+    }
+
+    return ordered;
+  }
+
   return {
     cleanMathText,
     cleanMathHtml,
@@ -5497,6 +5960,7 @@
     applyAccent,
     renderAstToLatex,
     cleanToMarkdownWithLatex,
+    extractFormulasFromMarkdown,
     isBareLatexFormula
   };
 });
@@ -5874,6 +6338,10 @@
       return `%%MCINLINECODE${idx}END%%`;
     });
 
+    stage = stage.replace(/\\begin\{(equation\*?|align\*?|gather\*?)\}([\s\S]+?)\\end\{\1\}/g, (full, env, inner) => {
+      const body = env.startsWith('equation') ? inner.replace(/\\label\{[^}]*\}/g, '').trim() : full;
+      return '\n\n' + pushMath(body, true) + '\n\n';
+    });
     stage = stage.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => '\n\n' + pushMath(tex, true) + '\n\n');
     stage = stage.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => '\n\n' + pushMath(tex, true) + '\n\n');
 
@@ -6051,6 +6519,74 @@
     return await res.blob();
   }
 
+  /**
+   * 按指定的 6 种 LaTeX 定界符格式包装公式源码
+   * formatMode: 'raw' | 'inline-dollar' | 'display-dollar' | 'inline-paren' | 'display-bracket' | 'equation'
+   */
+  function formatLatexWithDelimiter(tex, formatMode = 'raw') {
+    let core = String(tex || '').trim();
+    if (!core) return '';
+
+    // 剥离可能已包裹的外层定界符，统一拿到纯净内核再按目标格式包裹
+    if (core.startsWith('$$') && core.endsWith('$$') && core.length > 4) {
+      core = core.slice(2, -2).trim();
+    } else if (core.startsWith('$') && core.endsWith('$') && core.length > 2) {
+      core = core.slice(1, -1).trim();
+    } else if (core.startsWith('\\[') && core.endsWith('\\]')) {
+      core = core.slice(2, -2).trim();
+    } else if (core.startsWith('\\(') && core.endsWith('\\)')) {
+      core = core.slice(2, -2).trim();
+    } else {
+      const eqMatch = core.match(/^\\begin\{equation\*?\}([\s\S]*?)\\end\{equation\*?\}$/);
+      if (eqMatch) core = eqMatch[1].trim();
+    }
+
+    switch (formatMode) {
+      case 'inline-dollar':
+        return `$${core}$`;
+      case 'display-dollar':
+        return core.includes('\n') ? `$$\n${core}\n$$` : `$$ ${core} $$`;
+      case 'inline-paren':
+        return `\\(${core}\\)`;
+      case 'display-bracket':
+        return core.includes('\n') ? `\\[\n${core}\n\\]` : `\\[ ${core} \\]`;
+      case 'equation':
+        return `\\begin{equation}\n${core}\n\\end{equation}`;
+      case 'raw':
+      default:
+        return core;
+    }
+  }
+
+  /**
+   * 将单条 LaTeX 公式转换为 Microsoft Word / WPS 原生可直接粘贴识别的纯净 MathML XML
+   * （剥离外层 span 与 KaTeX 附带的 <annotation> 源码尾巴，防止粘贴进 Word 时出现残留源码字符串）
+   */
+  function latexToWordMathML(tex, katexInstance) {
+    const core = formatLatexWithDelimiter(tex, 'raw');
+    if (!core || !katexInstance || typeof katexInstance.renderToString !== 'function') {
+      return '';
+    }
+    const rawHtml = katexInstance.renderToString(core, {
+      output: 'mathml',
+      displayMode: true,
+      throwOnError: false,
+      strict: false,
+      trust: false
+    });
+    const mathMatch = rawHtml.match(/<math[\s\S]*?<\/math>/);
+    if (!mathMatch) return '';
+
+    let mathXml = mathMatch[0]
+      .replace(/<annotation(?:-xml)?[\s\S]*?<\/annotation(?:-xml)?>/g, '')
+      .replace(/<semantics>\s*([\s\S]*?)\s*<\/semantics>/g, '$1');
+
+    if (!/xmlns=/.test(mathXml)) {
+      mathXml = mathXml.replace('<math', '<math xmlns="http://www.w3.org/1998/Math/MathML"');
+    }
+    return mathXml.trim();
+  }
+
   return {
     THEME_CATEGORIES,
     CARD_THEMES,
@@ -6063,7 +6599,9 @@
     renderMarkdownWithMathToHtml,
     enhanceRenderedCardDom,
     exportStageToPngBlob,
-    exportStageToSvgBlob
+    exportStageToSvgBlob,
+    formatLatexWithDelimiter,
+    latexToWordMathML
   };
 });
 
@@ -6200,6 +6738,8 @@
 
         posterFormula: '\\mathcal{L}_{\\mathrm{ELBO}}(\\theta, \\phi; x) = \\mathbb{E}_{q_{\\phi}(z \\mid x)}\\big[\\log p_{\\theta}(x \\mid z)\\big] - D_{\\mathrm{KL}}\\big(q_{\\phi}(z \\mid x) \\,\\|\\, p(z)\\big)',
 
+        purePptFormula: 'Perf_{\\mathrm{lin}}(Z) \\propto I_{\\mathrm{linear}}(Y; Z) \\le I(Y; Z)',
+
         advanced: [
           '损失函数定义为样本加权和 ',
           '∑',
@@ -6252,9 +6792,27 @@
       const outputArea = document.getElementById('outputArea');
       const outputRichArea = document.getElementById('outputRichArea');
       const plainViewWrap = document.getElementById('plainViewWrap');
+      const formulaStudioWrap = document.getElementById('formulaStudioWrap');
       const cardStudioWrap = document.getElementById('cardStudioWrap');
       const tabPlainMode = document.getElementById('tabPlainMode');
+      const tabFormulaMode = document.getElementById('tabFormulaMode');
       const tabCardMode = document.getElementById('tabCardMode');
+
+      const colorHighlightBar = document.getElementById('colorHighlightBar');
+      const btnClearHighlight = document.getElementById('btnClearHighlight');
+      const formulaStatusDot = document.getElementById('formulaStatusDot');
+      const formulaCountBadge = document.getElementById('formulaCountBadge');
+      const optFormulaScale = document.getElementById('optFormulaScale');
+      const btnDownloadAllFormulas = document.getElementById('btnDownloadAllFormulas');
+      const downloadAllFormulasLabel = document.getElementById('downloadAllFormulasLabel');
+      const formulaBgSeg = document.getElementById('formulaBgSeg');
+      const formulaColorSeg = document.getElementById('formulaColorSeg');
+      const optFormulaFontSize = document.getElementById('optFormulaFontSize');
+      const optFormulaPadding = document.getElementById('optFormulaPadding');
+      const optLatexFormat = document.getElementById('optLatexFormat');
+      const optOnlyBlockFormula = document.getElementById('optOnlyBlockFormula');
+      const formulaEmptyHint = document.getElementById('formulaEmptyHint');
+      const formulaItemsList = document.getElementById('formulaItemsList');
 
       const btnPasteClean = document.getElementById('btnPasteClean');
       const btnCopyText = document.getElementById('btnCopyText');
@@ -6323,11 +6881,25 @@
       let activeCategory = 'all';
       let activeCardTheme = 'claude-editorial';
       let inspectorCollapsed = false;
+      let formulaBg = 'white';
+      let formulaFg = '#000000';
       let lastHtmlClipboard = '';
       let lastPlainForHtml = '';
       let lastRichPayload = { text: '', html: '', clipboardHtml: '' };
       let toastTimer = null;
       let copyBtnTimer = null;
+
+      function syncFormulaBgButtons() {
+        formulaBgSeg.querySelectorAll('.mini-seg-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.fbg === formulaBg);
+        });
+      }
+
+      function syncFormulaFgButtons() {
+        formulaColorSeg.querySelectorAll('.fg-color-dot').forEach(btn => {
+          btn.classList.toggle('active', btn.dataset.ffg === formulaFg);
+        });
+      }
 
       function getDefaultCopyBtnText() {
         return optSubscript.value === 'rich' ? '复制富文本' : '复制纯文本';
@@ -6413,7 +6985,16 @@
           optSubscript.value = saved.subscript;
         }
         if (saved.spacing) optSpacing.value = saved.spacing;
-        if (saved.activeMode === 'card' || saved.activeMode === 'plain') activeMode = saved.activeMode;
+        if (saved.activeMode === 'card' || saved.activeMode === 'formula' || saved.activeMode === 'plain') {
+          activeMode = saved.activeMode;
+        }
+        if (saved.formulaBg === 'white' || saved.formulaBg === 'transparent') formulaBg = saved.formulaBg;
+        if (saved.formulaFg) formulaFg = saved.formulaFg;
+        if (saved.formulaFontSize) optFormulaFontSize.value = String(saved.formulaFontSize);
+        if (saved.formulaPadding) optFormulaPadding.value = saved.formulaPadding;
+        if (saved.latexFormat) optLatexFormat.value = saved.latexFormat;
+        if (typeof saved.onlyBlockFormula === 'boolean') optOnlyBlockFormula.checked = saved.onlyBlockFormula;
+        if (saved.formulaScale) optFormulaScale.value = saved.formulaScale;
         if (saved.cardTheme && MathCardRenderer.CARD_THEMES.some(t => t.id === saved.cardTheme)) {
           activeCardTheme = saved.cardTheme;
         }
@@ -6448,6 +7029,8 @@
 
       renderCategoryTabs();
       renderThemePills();
+      syncFormulaBgButtons();
+      syncFormulaFgButtons();
       applyInspectorCollapseState();
       syncPlainViewDisplayMode();
       switchOutputMode(activeMode, false);
@@ -6515,29 +7098,46 @@
             headerTitle: inpHeaderTitle.value,
             footerSign: inpFooterSign.value,
             exportFormat: optExportFormat.value,
-            inspectorCollapsed
+            inspectorCollapsed,
+            formulaBg,
+            formulaFg,
+            formulaFontSize: Number(optFormulaFontSize.value),
+            formulaPadding: optFormulaPadding.value,
+            latexFormat: optLatexFormat.value,
+            onlyBlockFormula: optOnlyBlockFormula.checked,
+            formulaScale: optFormulaScale.value
           }, extra || {})));
         } catch (_) {}
       }
 
       function switchOutputMode(mode, shouldSave = true) {
-        activeMode = mode === 'card' ? 'card' : 'plain';
+        if (mode === 'card') activeMode = 'card';
+        else if (mode === 'formula') activeMode = 'formula';
+        else activeMode = 'plain';
+
+        const isPlain = activeMode === 'plain';
+        const isFormula = activeMode === 'formula';
         const isCard = activeMode === 'card';
 
         workspace.setAttribute('data-mode', activeMode);
-        tabPlainMode.classList.toggle('active', !isCard);
-        tabPlainMode.setAttribute('aria-selected', String(!isCard));
+        tabPlainMode.classList.toggle('active', isPlain);
+        tabPlainMode.setAttribute('aria-selected', String(isPlain));
+        tabFormulaMode.classList.toggle('active', isFormula);
+        tabFormulaMode.setAttribute('aria-selected', String(isFormula));
         tabCardMode.classList.toggle('active', isCard);
         tabCardMode.setAttribute('aria-selected', String(isCard));
 
-        plainViewWrap.style.display = isCard ? 'none' : 'flex';
+        plainViewWrap.style.display = isPlain ? 'flex' : 'none';
+        formulaStudioWrap.classList.toggle('active', isFormula);
         cardStudioWrap.classList.toggle('active', isCard);
 
+        if (isFormula) renderFormulaStudio();
         if (isCard) renderCardPreview();
         if (shouldSave) savePrefs();
       }
 
       tabPlainMode.addEventListener('click', () => switchOutputMode('plain'));
+      tabFormulaMode.addEventListener('click', () => switchOutputMode('formula'));
       tabCardMode.addEventListener('click', () => switchOutputMode('card'));
 
       btnTheme.addEventListener('click', () => {
@@ -6774,6 +7374,239 @@
         });
       }
 
+      function parseFormulaExportScale() {
+        const val = optFormulaScale.value || 'png-4';
+        if (val === 'svg') return { ext: 'svg', scale: 1 };
+        const scale = val === 'png-3' ? 3 : 4;
+        return { ext: 'png', scale };
+      }
+
+      async function copyPureFormulaStagePng(stageEl, idxNo) {
+        const { scale } = parseFormulaExportScale();
+        const isTrans = formulaBg === 'transparent';
+        const blob = await MathCardRenderer.exportStageToPngBlob(stageEl, {
+          scale: Math.max(3, scale),
+          transparent: isTrans
+        });
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          showToast('已复制第 ' + idxNo + ' 条 ' + Math.max(3, scale) + 'x 超清纯净公式 PNG，可直接粘贴至 PPT');
+        } else {
+          throw new Error('当前浏览器不支持写入图片剪贴板，请点击下载按钮');
+        }
+      }
+
+      async function downloadPureFormulaStage(stageEl, idxNo, totalCount) {
+        const { ext, scale } = parseFormulaExportScale();
+        const isTrans = formulaBg === 'transparent';
+        const blob = ext === 'svg'
+          ? await MathCardRenderer.exportStageToSvgBlob(stageEl, { transparent: isTrans })
+          : await MathCardRenderer.exportStageToPngBlob(stageEl, { scale, transparent: isTrans });
+
+        const suffix = totalCount > 1 ? ('-' + String(idxNo).padStart(2, '0')) : '';
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'formula' + suffix + '-' + Date.now().toString().slice(-5) + '.' + ext;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      }
+
+      async function copyPlainString(str, toastMsg) {
+        if (!str) return false;
+        try {
+          await navigator.clipboard.writeText(str);
+          showToast(toastMsg);
+          return true;
+        } catch (_) {
+          const temp = document.createElement('textarea');
+          temp.value = str;
+          temp.style.position = 'fixed';
+          temp.style.opacity = '0';
+          document.body.appendChild(temp);
+          temp.select();
+          const ok = document.execCommand('copy');
+          temp.remove();
+          if (ok) showToast(toastMsg);
+          return ok;
+        }
+      }
+
+      /**
+       * 渲染「纯净公式图 (贴PPT) · 一式一图 + Word MathML + 6种 LaTeX」列表
+       */
+      function renderFormulaStudio() {
+        const raw = inputArea.value;
+        if (!raw || !raw.trim()) {
+          formulaEmptyHint.style.display = 'flex';
+          formulaItemsList.style.display = 'none';
+          formulaItemsList.innerHTML = '';
+          formulaCountBadge.textContent = '等待输入';
+          downloadAllFormulasLabel.textContent = '下载公式图';
+          formulaStatusDot.classList.remove('ready');
+          return;
+        }
+
+        const htmlClip = (optPreferHtml.checked && lastHtmlClipboard && raw === lastPlainForHtml) ? lastHtmlClipboard : '';
+        const mdInfo = AIMathCleaner.cleanToMarkdownWithLatex(raw, htmlClip);
+        const allExtracted = AIMathCleaner.extractFormulasFromMarkdown(mdInfo.markdown);
+        let list = optOnlyBlockFormula.checked
+          ? allExtracted.filter(f => f.displayMode)
+          : allExtracted;
+
+        if (list.length === 0 && allExtracted.length > 0) {
+          list = allExtracted;
+        }
+
+        if (list.length === 0) {
+          formulaEmptyHint.style.display = 'flex';
+          formulaItemsList.style.display = 'none';
+          formulaItemsList.innerHTML = '';
+          formulaCountBadge.textContent = '未检测到公式';
+          downloadAllFormulasLabel.textContent = '下载公式图';
+          formulaStatusDot.classList.remove('ready');
+          return;
+        }
+
+        formulaStatusDot.classList.add('ready');
+        formulaEmptyHint.style.display = 'none';
+        formulaItemsList.style.display = 'flex';
+        formulaItemsList.innerHTML = '';
+
+        const total = list.length;
+        const fontPx = Number(optFormulaFontSize.value) || 24;
+        const padMode = optFormulaPadding.value || 'tight';
+        const isTrans = formulaBg === 'transparent';
+        const isWhiteFg = formulaFg.toLowerCase() === '#ffffff';
+        const latexFmt = optLatexFormat.value || 'display-dollar';
+
+        formulaCountBadge.textContent = total === 1 ? '单条纯净公式' : ('共提取 ' + total + ' 条公式');
+        downloadAllFormulasLabel.textContent = total > 1 ? ('下载全部 (' + total + ' 张)') : '下载公式图';
+
+        list.forEach((item, idx) => {
+          const tile = document.createElement('div');
+          tile.className = 'formula-tile';
+
+          const well = document.createElement('div');
+          well.className = 'formula-preview-well' + (isWhiteFg ? ' dark-well' : '');
+
+          const stageEl = document.createElement('div');
+          stageEl.className = 'pure-formula-stage';
+          stageEl.setAttribute('data-fpad', padMode);
+          stageEl.style.fontSize = fontPx + 'px';
+          stageEl.style.color = formulaFg;
+          stageEl.style.background = isTrans ? 'transparent' : '#ffffff';
+
+          if (window.katex && typeof window.katex.renderToString === 'function') {
+            stageEl.innerHTML = window.katex.renderToString(item.tex, {
+              displayMode: true,
+              throwOnError: false,
+              strict: false,
+              trust: false,
+              output: 'html'
+            });
+          } else {
+            stageEl.textContent = item.tex;
+          }
+
+          well.appendChild(stageEl);
+          tile.appendChild(well);
+
+          const formattedLatex = MathCardRenderer.formatLatexWithDelimiter(item.tex, latexFmt);
+
+          const bar = document.createElement('div');
+          bar.className = 'formula-tile-bar';
+
+          const previewBox = document.createElement('div');
+          previewBox.className = 'formula-code-preview';
+          const idxPill = document.createElement('span');
+          idxPill.className = 'formula-idx-pill';
+          idxPill.textContent = '#' + String(idx + 1).padStart(2, '0');
+          const texSpan = document.createElement('span');
+          texSpan.className = 'formula-tex-snippet';
+          texSpan.title = formattedLatex;
+          texSpan.textContent = formattedLatex.replace(/\s+/g, ' ');
+          previewBox.appendChild(idxPill);
+          previewBox.appendChild(texSpan);
+
+          const actBox = document.createElement('div');
+          actBox.className = 'formula-tile-actions';
+
+          // 1. 复制纯净 PNG 主按钮
+          const btnPng = document.createElement('button');
+          btnPng.type = 'button';
+          btnPng.className = 'btn btn-xs btn-primary';
+          btnPng.textContent = '复制 PNG';
+          btnPng.title = '复制紧贴边缘的 4x 超清公式图，直接 Ctrl+V 贴入 PPT';
+          btnPng.addEventListener('click', async () => {
+            btnPng.disabled = true;
+            try {
+              await copyPureFormulaStagePng(stageEl, idx + 1);
+            } catch (err) {
+              showToast(err && err.message ? err.message : '复制 PNG 失败，请点击右侧下载');
+            } finally {
+              btnPng.disabled = false;
+            }
+          });
+
+          // 2. 复制 Word 原生公式 (MathML)
+          const btnWord = document.createElement('button');
+          btnWord.type = 'button';
+          btnWord.className = 'btn btn-xs';
+          btnWord.textContent = '复制 Word 公式';
+          btnWord.title = '复制纯净 MathML，在 Microsoft Word / WPS 中按 Ctrl+V 直接变为原生可编辑公式';
+          btnWord.addEventListener('click', () => {
+            const mml = MathCardRenderer.latexToWordMathML(item.tex, window.katex);
+            if (!mml) {
+              showToast('生成 Word 公式失败');
+              return;
+            }
+            copyPlainString(mml, '已复制 Word 原生公式 (MathML)，去 Word 按 Ctrl+V 即变可编辑公式');
+          });
+
+          // 3. 按选定 6 种格式之一复制 LaTeX
+          const btnTex = document.createElement('button');
+          btnTex.type = 'button';
+          btnTex.className = 'btn btn-xs';
+          btnTex.textContent = '复制 LaTeX';
+          btnTex.title = '按上方选定的定界符格式复制 LaTeX 源码';
+          btnTex.addEventListener('click', () => {
+            const outTex = MathCardRenderer.formatLatexWithDelimiter(item.tex, optLatexFormat.value);
+            copyPlainString(outTex, '已复制 LaTeX 公式源码');
+          });
+
+          // 4. 下载单张 PNG / SVG
+          const btnDl = document.createElement('button');
+          btnDl.type = 'button';
+          btnDl.className = 'btn btn-xs';
+          btnDl.textContent = '下载';
+          btnDl.title = '下载当前纯净公式图片';
+          btnDl.addEventListener('click', async () => {
+            btnDl.disabled = true;
+            try {
+              await downloadPureFormulaStage(stageEl, idx + 1, total);
+              showToast('已下载第 ' + (idx + 1) + ' 张纯净公式图');
+            } catch (err) {
+              showToast('下载失败：' + (err && err.message ? err.message : '请重试'));
+            } finally {
+              btnDl.disabled = false;
+            }
+          });
+
+          actBox.appendChild(btnPng);
+          actBox.appendChild(btnWord);
+          actBox.appendChild(btnTex);
+          actBox.appendChild(btnDl);
+
+          bar.appendChild(previewBox);
+          bar.appendChild(actBox);
+          tile.appendChild(bar);
+          formulaItemsList.appendChild(tile);
+        });
+      }
+
       function runTransform(triggerAutoCopy = false) {
         syncPlainViewDisplayMode();
         const raw = inputArea.value;
@@ -6788,6 +7621,7 @@
           statInvisible.textContent = '0';
           statMathItalic.textContent = '0';
           statMergedLines.textContent = '0';
+          renderFormulaStudio();
           renderCardPreview();
           return;
         }
@@ -6838,7 +7672,9 @@
         statMathItalic.textContent = String(diag.mathItalics);
         statMergedLines.textContent = String(diag.mergedLines);
 
-        if (activeMode === 'card') {
+        if (activeMode === 'formula') {
+          renderFormulaStudio();
+        } else if (activeMode === 'card') {
           renderCardPreview();
         }
 
@@ -7040,13 +7876,17 @@
         lastPlainForHtml = '';
         inputArea.value = SAMPLES[key];
 
-        if (key === 'cardShowcase') {
+        if (key === 'purePptFormula') {
+          switchOutputMode('formula', false);
+        } else if (key === 'cardShowcase') {
           optPosterMath.checked = false;
           optSplitSlides.checked = false;
           syncRatioButtons('auto');
           optWidthRange.value = '640';
           widthRangeVal.textContent = '640px';
-          switchOutputMode('card', false);
+          if (activeMode !== 'formula') {
+            switchOutputMode('card', false);
+          }
         } else if (key === 'multiCarousel') {
           optPosterMath.checked = false;
           optSplitSlides.checked = true;
@@ -7078,10 +7918,117 @@
         loadSampleByKey(sampleSelector.value);
       });
 
-      cardEmptyHint.querySelectorAll('[data-quick-sample]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          loadSampleByKey(btn.dataset.quickSample);
+      [cardEmptyHint, formulaEmptyHint].forEach(container => {
+        container.querySelectorAll('[data-quick-sample]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (container === formulaEmptyHint && btn.dataset.quickSample === 'cardShowcase') {
+              activeMode = 'formula';
+            }
+            loadSampleByKey(btn.dataset.quickSample);
+          });
         });
+      });
+
+      // 左侧选中公式局部上色快捷交互（保持 textarea 选区不丢失）
+      colorHighlightBar.querySelectorAll('[data-hl-color]').forEach(dot => {
+        dot.addEventListener('mousedown', (e) => e.preventDefault());
+        dot.addEventListener('click', () => {
+          const hex = dot.getAttribute('data-hl-color');
+          const start = inputArea.selectionStart;
+          const end = inputArea.selectionEnd;
+          if (start === end) {
+            showToast('请先在左侧输入框中用鼠标框选需要上色的公式片段');
+            inputArea.focus();
+            return;
+          }
+          const selected = inputArea.value.slice(start, end);
+          const existingMatch = selected.match(/^\\textcolor\{[^}]*\}\{([\s\S]*)\}$/);
+          const innerBody = existingMatch ? existingMatch[1] : selected;
+          const wrapped = '\\textcolor{' + hex + '}{' + innerBody + '}';
+          inputArea.value = inputArea.value.slice(0, start) + wrapped + inputArea.value.slice(end);
+          inputArea.focus();
+          inputArea.setSelectionRange(start, start + wrapped.length);
+          lastHtmlClipboard = '';
+          lastPlainForHtml = '';
+          runTransform(false);
+          showToast('已为选中公式片段添加重点高亮色');
+        });
+      });
+
+      btnClearHighlight.addEventListener('mousedown', (e) => e.preventDefault());
+      btnClearHighlight.addEventListener('click', () => {
+        const unwrapRe = /\\textcolor\{[^}]*\}\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g;
+        const start = inputArea.selectionStart;
+        const end = inputArea.selectionEnd;
+        if (start !== end) {
+          const sub = inputArea.value.slice(start, end);
+          const cleanedSub = sub.replace(unwrapRe, '$1');
+          inputArea.value = inputArea.value.slice(0, start) + cleanedSub + inputArea.value.slice(end);
+          inputArea.focus();
+          inputArea.setSelectionRange(start, start + cleanedSub.length);
+        } else {
+          if (!inputArea.value.includes('\\textcolor')) {
+            showToast('当前文本中没有 \\textcolor 上色标记');
+            return;
+          }
+          let cur = inputArea.value;
+          for (let pass = 0; pass < 3; pass++) cur = cur.replace(unwrapRe, '$1');
+          inputArea.value = cur;
+        }
+        lastHtmlClipboard = '';
+        lastPlainForHtml = '';
+        runTransform(false);
+        showToast('已清除公式局部上色标记');
+      });
+
+      // 纯净公式图工坊偏好控件绑定
+      formulaBgSeg.querySelectorAll('.mini-seg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          formulaBg = btn.dataset.fbg;
+          syncFormulaBgButtons();
+          savePrefs();
+          renderFormulaStudio();
+        });
+      });
+
+      formulaColorSeg.querySelectorAll('.fg-color-dot').forEach(dot => {
+        dot.addEventListener('click', () => {
+          formulaFg = dot.dataset.ffg;
+          syncFormulaFgButtons();
+          savePrefs();
+          renderFormulaStudio();
+        });
+      });
+
+      [optFormulaFontSize, optFormulaPadding, optLatexFormat, optOnlyBlockFormula, optFormulaScale].forEach(el => {
+        el.addEventListener('change', () => {
+          savePrefs();
+          renderFormulaStudio();
+        });
+      });
+
+      btnDownloadAllFormulas.addEventListener('click', async () => {
+        const stages = Array.from(formulaItemsList.querySelectorAll('.pure-formula-stage'));
+        if (stages.length === 0) {
+          showToast('请先输入包含公式的内容');
+          return;
+        }
+        btnDownloadAllFormulas.disabled = true;
+        try {
+          for (let i = 0; i < stages.length; i++) {
+            await downloadPureFormulaStage(stages[i], i + 1, stages.length);
+            if (stages.length > 1 && i < stages.length - 1) {
+              await new Promise(r => setTimeout(r, 200));
+            }
+          }
+          const { ext, scale } = parseFormulaExportScale();
+          const desc = ext === 'svg' ? '无损 SVG 矢量公式图' : (scale + 'x 超清纯净公式 PNG');
+          showToast(stages.length > 1 ? ('已批量下载全部 ' + stages.length + ' 张 ' + desc) : ('已下载 ' + desc));
+        } catch (err) {
+          showToast('下载失败：' + (err && err.message ? err.message : '请重试'));
+        } finally {
+          btnDownloadAllFormulas.disabled = false;
+        }
       });
 
       optRemoveEmptyLines.addEventListener('change', () => {

@@ -1998,9 +1998,13 @@
           return { type: 'tok', val: mapped };
         }
 
-        if (cmd === 'color') {
+        if (cmd === 'color' || cmd === 'label') {
           readRawBraceText();
           return null;
+        }
+        if (cmd === 'tag') {
+          const tagTxt = readRawBraceText().trim();
+          return tagTxt ? { type: 'tok', val: ` (${tagTxt})` } : null;
         }
         if (cmd === 'textcolor') {
           readRawBraceText();
@@ -2048,7 +2052,11 @@
 
   function convertLatexFormula(tex, options) {
     const trimmed = tex.trim();
-    // 支持 aligned / align / cases / gather 等多行环境按 \\ 拆行转换
+    // 支持 equation / aligned / align / cases / gather 等环境转换
+    const eqMatch = trimmed.match(/^\\begin\{equation\*?\}([\s\S]*?)\\end\{equation\*?\}$/);
+    if (eqMatch) {
+      return convertLatexFormula(eqMatch[1], options);
+    }
     const envMatch = trimmed.match(/^\\begin\{(aligned|align\*?|cases|gather\*?|split)\}([\s\S]*?)\\end\{\1\}$/);
     if (envMatch) {
       const body = envMatch[2].trim();
@@ -2090,8 +2098,13 @@
    * 扫描并替换文本中所有的 $...$, $$...$$, \(...\), \[...\] 原始 LaTeX 片段（支持跨行公式，线性 O(N) 零回溯）
    */
   function replaceInlineAndDisplayLatex(text, options) {
+    // 0. 替换顶层 \begin{equation|align|gather} ... \end{...}
+    let out = text.replace(/\\begin\{(equation\*?|align\*?|gather\*?|cases)\}([\s\S]+?)\\end\{\1\}/g, (full, env, inner) => {
+      if (env.startsWith('equation')) return convertLatexFormula(inner.trim(), options);
+      return convertLatexFormula(full, options);
+    });
     // 1. 替换 $$...$$ 与 \[...\]
-    let out = text.replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => {
+    out = out.replace(/\$\$([\s\S]+?)\$\$/g, (_, inner) => {
       return convertLatexFormula(inner.trim(), options);
     });
     out = out.replace(/\\\[([\s\S]+?)\\\]/g, (_, inner) => {
@@ -2742,14 +2755,18 @@
   function isBareLatexFormula(text) {
     const t = text.trim();
     if (!t) return false;
-    // 若已包含 Markdown 块语法或显式 $ / \( / \[ 定界符，按常规混排文档处理
     if (/(^|\n)\s*(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+|```|\|.*\|)/.test(t)) return false;
-    if (/(\$\$|\$[^\s$]|\\\(|\\\[)/.test(t)) return false;
-    // 若含较多连续汉字（如超过 4 个汉字的自然语言句子），不是纯裸公式
+    if (/(\$\$|\$[^\s$]|\\\(|\\\[|\\begin\{equation)/.test(t)) return false;
     const cjkCount = (t.match(/[\u4E00-\u9FFF]/g) || []).length;
     if (cjkCount > 4) return false;
-    // 必须包含典型 LaTeX 数学反斜杠命令或明确公式上下标结构
-    return /\\(boxed|fbox|frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|hat|widehat|bar|overline|tilde|widetilde|vec|dot|ddot|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|sigma|tau|phi|varphi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|propto|top|bot|mathbb|mathcal|mathrm|mathbf|text|operatorname|left|right|cdot|times|pm|leq|geq|neq|approx|equiv|in|notin|subset|subseteq|forall|exists|partial|nabla|infty|to|rightarrow|Rightarrow|iff)\b/.test(t);
+    if (/\\(boxed|fbox|frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|hat|widehat|bar|overline|tilde|widetilde|vec|dot|ddot|alpha|beta|gamma|delta|epsilon|varepsilon|theta|lambda|mu|pi|sigma|tau|phi|varphi|omega|Gamma|Delta|Theta|Lambda|Pi|Sigma|Phi|Psi|Omega|propto|top|bot|mathbb|mathcal|mathrm|mathbf|text|textcolor|color|operatorname|left|right|cdot|times|pm|leq|le|geq|ge|neq|ne|approx|equiv|in|notin|subset|subseteq|forall|exists|partial|nabla|infty|to|rightarrow|Rightarrow|xrightarrow|xleftarrow|xleftrightarrow|xRightarrow|xLeftarrow|overset|underset|stackrel|iff|begin)\b/.test(t)) {
+      return true;
+    }
+    // 兼容无反斜杠但明确为单行纯数学表达式的场景（如 E = mc^2, Perf_lin(Z) <= I(Y; Z)）
+    if (!t.includes('\n') && cjkCount === 0 && t.length <= 120 && /[\^_=≤≥≠≈∝∈∑∫]/.test(t) && !/[A-Za-z]{10,}\s+[A-Za-z]{4,}/.test(t)) {
+      return true;
+    }
+    return false;
   }
 
   /**
@@ -2885,6 +2902,10 @@
     });
 
     let md = processedLines.join('\n');
+    md = md.replace(/\\begin\{equation\*?\}([\s\S]+?)\\end\{equation\*?\}/g, (_, inner) => {
+      const cleanedInner = inner.replace(/\\label\{[^}]*\}/g, '').trim();
+      return `\n$$\n${cleanedInner}\n$$\n`;
+    });
     md = md.replace(/\\\[([\s\S]+?)\\\]/g, (_, inner) => `\n$$\n${inner.trim()}\n$$\n`);
     md = md.replace(/\\\(([\s\S]+?)\\\)/g, (_, inner) => `$${inner.trim()}$`);
     md = upgradeBareInlineMathInDoc(md);
@@ -3115,6 +3136,65 @@
     };
   }
 
+  /**
+   * 按文档原始出现顺序提取 Markdown 中所有数学公式（服务于「纯净公式图 · 一式一图」工作台）
+   */
+  function extractFormulasFromMarkdown(markdown) {
+    if (!markdown || !markdown.trim()) return [];
+    const vault = [];
+    function stash(tex, displayMode) {
+      const cleaned = (tex || '').replace(/\\label\{[^}]*\}/g, '').trim();
+      if (!cleaned) return '';
+      const id = vault.length;
+      vault.push({ tex: cleaned, displayMode: !!displayMode });
+      return `%%MCEXTRACT_${id}%%`;
+    }
+
+    // 1. 处理代码块（math/latex/katex 代码块提取为独立公式，普通代码块屏蔽忽略）
+    let stage = markdown.replace(/```([A-Za-z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g, (_, lang, body) => {
+      const lower = (lang || '').toLowerCase();
+      if (lower === 'math' || lower === 'latex' || lower === 'katex') {
+        return stash(body, true);
+      }
+      return '';
+    });
+
+    // 2. 屏蔽行内反引号代码
+    stage = stage.replace(/`[^`\n]+`/g, '');
+
+    // 3. 提取各类块级与行内公式
+    stage = stage.replace(/\\begin\{(equation\*?|align\*?|gather\*?|cases)\}([\s\S]+?)\\end\{\1\}/g, (full, env, inner) => {
+      return env.startsWith('equation') ? stash(inner, true) : stash(full, true);
+    });
+    stage = stage.replace(/\$\$([\s\S]+?)\$\$/g, (_, tex) => stash(tex, true));
+    stage = stage.replace(/\\\[([\s\S]+?)\\\]/g, (_, tex) => stash(tex, true));
+    stage = stage.replace(/\\\(([\s\S]+?)\\\)/g, (_, tex) => stash(tex, false));
+    stage = stage.replace(/(^|[^\\$])\$(?![ \t])([^$]+?)(?<![ \t])\$/g, (match, prefix, tex) => {
+      if (!isValidSingleDollarMath(tex)) return match;
+      const promoteDisplay = /\\(boxed|begin)\b/.test(tex) || tex.includes('\n');
+      return prefix + stash(tex, promoteDisplay);
+    });
+
+    // 4. 按原文物理出现顺序收集提取结果
+    const ordered = [];
+    const orderRe = /%%MCEXTRACT_(\d+)%%/g;
+    let m;
+    while ((m = orderRe.exec(stage)) !== null) {
+      const item = vault[Number(m[1])];
+      if (item) ordered.push(item);
+    }
+
+    // 兜底：若用户直接输入了一条简短无 $ 的纯式子（如 a + b = c），将其整体作为单条公式预览
+    if (ordered.length === 0) {
+      const trimmed = markdown.trim();
+      if (trimmed && trimmed.split('\n').length <= 6 && trimmed.length <= 240) {
+        ordered.push({ tex: trimmed, displayMode: true });
+      }
+    }
+
+    return ordered;
+  }
+
   return {
     cleanMathText,
     cleanMathHtml,
@@ -3125,6 +3205,7 @@
     applyAccent,
     renderAstToLatex,
     cleanToMarkdownWithLatex,
+    extractFormulasFromMarkdown,
     isBareLatexFormula
   };
 });

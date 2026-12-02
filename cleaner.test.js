@@ -5,14 +5,22 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { cleanMathText, cleanMathRich, convertLatexFormula, cleanToMarkdownWithLatex } = require('./cleaner.js');
+const {
+  cleanMathText,
+  cleanMathRich,
+  convertLatexFormula,
+  cleanToMarkdownWithLatex,
+  extractFormulasFromMarkdown
+} = require('./cleaner.js');
 const {
   renderMarkdownWithMathToHtml,
   CARD_THEMES,
   THEME_CATEGORIES,
   splitMarkdownIntoSlides,
   renderThemeChromeHtml,
-  renderCardFooterHtml
+  renderCardFooterHtml,
+  formatLatexWithDelimiter,
+  latexToWordMathML
 } = require('./card-renderer.js');
 const katex = require('./vendor/katex/katex.min.js');
 const { marked } = require('./vendor/marked.umd.js');
@@ -583,6 +591,60 @@ test('34. 可伸展带标注箭头（\\xrightarrow / \\xleftarrow）与 \\overse
   const mdInfo = cleanToMarkdownWithLatex(spatialSample);
   const cardHtml = renderMarkdownWithMathToHtml(mdInfo.markdown, katex, marked, null);
   assert.ok(!cardHtml.includes('katex-error'), '卡片模式渲染跨行 \\xrightarrow 应零错误');
+});
+
+test('35. 多公式按序提取（extractFormulasFromMarkdown）与 \\begin{equation} 环境支持测试', () => {
+  const doc = [
+    '设特征投影满足 $Perf_{\\mathrm{lin}}(Z) \\propto I_{\\mathrm{linear}}(Y; Z) \\le I(Y; Z)$，且目标方程为：',
+    '\\begin{equation}',
+    '\\label{eq:main}',
+    '\\mathcal{L}(\\theta) = \\sum_{i=1}^n \\|f_{\\theta}(x_i) - y_i\\|_2^2',
+    '\\end{equation}',
+    '```python',
+    'cost = "$100 + $200" # 代码块内部绝不应被误提取为公式',
+    '```',
+    '最终收敛于 $\\theta^*$。'
+  ].join('\n');
+
+  assert.equal(
+    cleanMathText('\\begin{equation}\\label{eq:1} E = mc^2 \\tag{1} \\end{equation}'),
+    'E = mc² (1)'
+  );
+
+  const mdInfo = cleanToMarkdownWithLatex(doc);
+  const list = extractFormulasFromMarkdown(mdInfo.markdown);
+  assert.equal(list.length, 3);
+  assert.equal(list[0].tex, 'Perf_{\\mathrm{lin}}(Z) \\propto I_{\\mathrm{linear}}(Y; Z) \\le I(Y; Z)');
+  assert.equal(list[0].displayMode, false);
+  assert.ok(list[1].tex.includes('\\mathcal{L}(\\theta)') && !list[1].tex.includes('\\label'));
+  assert.equal(list[1].displayMode, true);
+  assert.equal(list[2].tex, '\\theta^*');
+});
+
+test('36. 6 种 LaTeX 定界符格式包装（formatLatexWithDelimiter）完整对齐校验', () => {
+  const src = '$$ Perf_{\\mathrm{lin}}(Z) \\le I(Y; Z) $$';
+  assert.equal(formatLatexWithDelimiter(src, 'raw'), 'Perf_{\\mathrm{lin}}(Z) \\le I(Y; Z)');
+  assert.equal(formatLatexWithDelimiter(src, 'inline-dollar'), '$Perf_{\\mathrm{lin}}(Z) \\le I(Y; Z)$');
+  assert.equal(formatLatexWithDelimiter(src, 'display-dollar'), '$$ Perf_{\\mathrm{lin}}(Z) \\le I(Y; Z) $$');
+  assert.equal(formatLatexWithDelimiter(src, 'inline-paren'), '\\(Perf_{\\mathrm{lin}}(Z) \\le I(Y; Z)\\)');
+  assert.equal(formatLatexWithDelimiter(src, 'display-bracket'), '\\[ Perf_{\\mathrm{lin}}(Z) \\le I(Y; Z) \\]');
+  assert.equal(
+    formatLatexWithDelimiter(src, 'equation'),
+    '\\begin{equation}\nPerf_{\\mathrm{lin}}(Z) \\le I(Y; Z)\n\\end{equation}'
+  );
+});
+
+test('37. Word 原生公式纯净 MathML 生成（无 annotation 尾巴）与 \\textcolor 局部染色校验', () => {
+  const mml = latexToWordMathML('Perf_{\\mathrm{lin}}(Z) \\propto \\textcolor{#e11d48}{I_{\\mathrm{linear}}(Y; Z)}', katex);
+  assert.ok(mml.startsWith('<math') && mml.endsWith('</math>'), '应为独立根级 <math> 节点');
+  assert.ok(mml.includes('xmlns="http://www.w3.org/1998/Math/MathML"'), '必须包含标准 MathML 命名空间');
+  assert.ok(!mml.includes('<annotation'), '必须剥离 <annotation> 防止粘贴进 Word 带源码尾巴');
+  assert.ok(!mml.includes('<semantics>'), '必须解包 <semantics> 提升 Word OMML 转换兼容性');
+
+  // 校验 KaTeX HTML 渲染 \textcolor 局部高亮且纯文本清洗自动忽略颜色壳
+  const coloredHtml = katex.renderToString('x + \\textcolor{#e11d48}{\\theta^*}', { throwOnError: false });
+  assert.ok(coloredHtml.includes('#e11d48'));
+  assert.equal(cleanMathText('$x + \\textcolor{#e11d48}{\\theta^*}$'), 'x + θ*');
 });
 
 console.log(`\n------------------------------------------------------------`);
