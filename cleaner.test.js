@@ -538,6 +538,53 @@ test('33. 富文本真上下标模式（cleanMathRich）：100% 渲染原生 <su
   );
 });
 
+test('34. 可伸展带标注箭头（\\xrightarrow / \\xleftarrow）与 \\overset / \\underset 回归测试', () => {
+  const spatialSample = [
+    '例如，中间切片做了 Spatial Transcriptomics：',
+    '$X_{\\mathrm{RNA}}\\in\\mathbb R^{N\\times G}$',
+    '这里已经有每个 spot 的真实基因表达量。',
+    '',
+    '作者可以直接利用这些已测得的空间分布，构建训练样本：',
+    '$X_{\\mathrm{RNA}}',
+    '\\xrightarrow{\\text{模拟微流控投影}}',
+    's_{\\mathrm{RNA}}$',
+    '然后训练：',
+    '$s_{\\mathrm{RNA}}\\rightarrow X_{\\mathrm{RNA}}$'
+  ].join('\n');
+
+  assert.equal(
+    cleanMathText(spatialSample, { subscriptMode: 'underscore' }),
+    [
+      '例如，中间切片做了 Spatial Transcriptomics：',
+      'X_RNA ∈ ℝ^(N×G)',
+      '这里已经有每个 spot 的真实基因表达量。',
+      '',
+      '作者可以直接利用这些已测得的空间分布，构建训练样本：',
+      'X_RNA —[模拟微流控投影]→ s_RNA',
+      '然后训练：',
+      's_RNA → X_RNA'
+    ].join('\n')
+  );
+
+  // 验证可选下标参数 [sub]{sup} 与 \overset / \underset / \stackrel
+  assert.equal(
+    cleanMathText('$A \\xrightarrow[n\\to\\infty]{\\text{收敛}} B \\xLeftarrow{\\text{逆推}} C$'),
+    'A —[收敛 / n → ∞]→ B ⇐[逆推]= C'
+  );
+  assert.equal(
+    cleanMathText('$\\underset{x\\to 0}{\\lim} f(x) \\overset{\\text{投影}}{\\longrightarrow} y \\stackrel{\\Delta}{=} z$'),
+    'lim_(x → 0) f(x) —[投影]→ y ≜ z'
+  );
+
+  // 验证富文本模式与精美图片卡片 KaTeX 渲染均零报错
+  const richOut = cleanMathRich('$X_{\\mathrm{RNA}}\\xrightarrow{\\text{模拟微流控投影}}s_{\\mathrm{RNA}}$');
+  assert.equal(richOut.html, 'X<sub>RNA</sub> —[模拟微流控投影]→ s<sub>RNA</sub>');
+
+  const mdInfo = cleanToMarkdownWithLatex(spatialSample);
+  const cardHtml = renderMarkdownWithMathToHtml(mdInfo.markdown, katex, marked, null);
+  assert.ok(!cardHtml.includes('katex-error'), '卡片模式渲染跨行 \\xrightarrow 应零错误');
+});
+
 console.log(`\n------------------------------------------------------------`);
 console.log(` 测试汇总：通过 ${passed} 项，失败 ${failed} 项`);
 console.log(`------------------------------------------------------------\n`);

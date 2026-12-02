@@ -222,7 +222,8 @@
     sup: 'sup', inf: 'inf', max: 'max', min: 'min',
     argmax: 'argmax', argmin: 'argmin', arg: 'arg',
     det: 'det', dim: 'dim', ker: 'ker', hom: 'hom', deg: 'deg', gcd: 'gcd',
-    Pr: 'Pr', cov: 'cov', Var: 'Var', tr: 'tr', diag: 'diag', rank: 'rank', softmax: 'softmax'
+    Pr: 'Pr', cov: 'cov', Var: 'Var', tr: 'tr', diag: 'diag', rank: 'rank', softmax: 'softmax',
+    hookrightarrow: '↪', hookleftarrow: '↩', rightleftharpoons: '⇌', leftrightharpoons: '⇋', twoheadrightarrow: '↠'
   };
 
   const LATEX_ACCENT_MACROS = {
@@ -232,6 +233,35 @@
     vec: '→', overrightarrow: '→',
     dot: '˙', ddot: '¨',
     check: 'ˇ', breve: '˘'
+  };
+
+  // AMSmath 可伸展带标注箭头宏（支持 \cmd[下方可选]{上方必选}）
+  const LATEX_EXTENSIBLE_ARROWS = {
+    xrightarrow:        { prefix: '—', suffix: '→', plainEmpty: '→', latexCmd: '\\xrightarrow' },
+    xleftarrow:         { prefix: '←', suffix: '—', plainEmpty: '←', latexCmd: '\\xleftarrow' },
+    xleftrightarrow:    { prefix: '←', suffix: '→', plainEmpty: '↔', latexCmd: '\\xleftrightarrow' },
+    xRightarrow:        { prefix: '=', suffix: '⇒', plainEmpty: '⇒', latexCmd: '\\xRightarrow' },
+    xLeftarrow:         { prefix: '⇐', suffix: '=', plainEmpty: '⇐', latexCmd: '\\xLeftarrow' },
+    xLeftrightarrow:    { prefix: '⇐', suffix: '⇒', plainEmpty: '⇔', latexCmd: '\\xLeftrightarrow' },
+    xhookrightarrow:    { prefix: '↪', suffix: '→', plainEmpty: '↪', latexCmd: '\\xhookrightarrow' },
+    xhookleftarrow:     { prefix: '←', suffix: '↩', plainEmpty: '↩', latexCmd: '\\xhookleftarrow' },
+    xmapsto:            { prefix: '↦', suffix: '→', plainEmpty: '↦', latexCmd: '\\xmapsto' },
+    xlongequal:         { prefix: '=', suffix: '=', plainEmpty: '=', latexCmd: '\\xlongequal' },
+    xtofrom:            { prefix: '⇄', suffix: '⇄', plainEmpty: '⇄', latexCmd: '\\xtofrom' },
+    xrightleftharpoons: { prefix: '⇌', suffix: '⇌', plainEmpty: '⇌', latexCmd: '\\xrightleftharpoons' }
+  };
+
+  const ARROW_CHAR_TO_XARROW_KIND = {
+    '→': 'xrightarrow', '⟶': 'xrightarrow',
+    '←': 'xleftarrow', '⟵': 'xleftarrow',
+    '↔': 'xleftrightarrow', '⟷': 'xleftrightarrow',
+    '⇒': 'xRightarrow', '⟹': 'xRightarrow',
+    '⇐': 'xLeftarrow', '⟸': 'xLeftarrow',
+    '⇔': 'xLeftrightarrow', '⟺': 'xLeftrightarrow',
+    '↦': 'xmapsto',
+    '↪': 'xhookrightarrow', '↩': 'xhookleftarrow',
+    '⇌': 'xrightleftharpoons',
+    '=': 'xlongequal'
   };
 
   const LATEX_FONT_WRAPPERS = new Set([
@@ -461,6 +491,9 @@
       } else if (n.type === 'sqrt' || n.type === 'group') {
         if (n.deg && astHasUnderscoreSubscript(n.deg)) return true;
         if (astHasUnderscoreSubscript(n.body)) return true;
+      } else if (n.type === 'xarrow') {
+        if (n.above && astHasUnderscoreSubscript(n.above)) return true;
+        if (n.below && astHasUnderscoreSubscript(n.below)) return true;
       }
     }
     return false;
@@ -598,6 +631,16 @@
           const inner = renderNodeList(node.body, false);
           return `${node.open}${inner}${node.close}`;
         }
+        case 'xarrow': {
+          const spec = LATEX_EXTENSIBLE_ARROWS[node.kind] || LATEX_EXTENSIBLE_ARROWS.xrightarrow;
+          const aboveStr = (node.above && node.above.length) ? renderNodeList(node.above, false).trim() : '';
+          const belowStr = (node.below && node.below.length) ? renderNodeList(node.below, false).trim() : '';
+          if (!aboveStr && !belowStr) return spec.plainEmpty;
+          const label = (aboveStr && belowStr)
+            ? (compactOps ? `${aboveStr}/${belowStr}` : `${aboveStr} / ${belowStr}`)
+            : (aboveStr || belowStr);
+          return `${spec.prefix}[${label}]${spec.suffix}`;
+        }
         default:
           return '';
       }
@@ -630,6 +673,8 @@
 
         const curIsTok = cur.type === 'tok';
         const prevIsTok = prev && prev.type === 'tok';
+        const curIsXArrow = cur.type === 'xarrow';
+        const prevIsXArrow = !!(prev && prev.type === 'xarrow');
         const curVal = curIsTok ? cur.val : text;
         const prevVal = prev ? (prevIsTok ? prev.val : parts[parts.length - 1] || '') : '';
 
@@ -637,7 +682,7 @@
         let needSpace = false;
 
         if (!tight && !compactOps && parts.length > 0) {
-          const isUnarySignContext = !prev || (
+          const isUnarySignContext = !prev || prevIsXArrow || (
             prevIsTok && (
               BINARY_REL_OPS.has(prevVal) ||
               BINARY_ARITH_OPS.has(prevVal) ||
@@ -646,9 +691,9 @@
             )
           );
 
-          if (curIsTok && BINARY_REL_OPS.has(curVal)) {
+          if ((curIsTok && BINARY_REL_OPS.has(curVal)) || curIsXArrow) {
             needSpace = true;
-          } else if (prevIsTok && BINARY_REL_OPS.has(prevVal)) {
+          } else if ((prevIsTok && BINARY_REL_OPS.has(prevVal)) || prevIsXArrow) {
             needSpace = true;
           } else if (curIsTok && BINARY_ARITH_OPS.has(curVal)) {
             if ((curVal === '−' || curVal === '+' || curVal === '±' || curVal === '∓') && isUnarySignContext) {
@@ -1879,6 +1924,45 @@
           return { type: 'accent', base: baseNode, acc: LATEX_ACCENT_MACROS[cmd] };
         }
 
+        if (LATEX_EXTENSIBLE_ARROWS[cmd]) {
+          skipSpaces();
+          let below = null;
+          if (pos < len && tex[pos] === '[') {
+            pos++;
+            below = parseSequence(false, ']');
+            if (pos < len && tex[pos] === ']') pos++;
+          }
+          const above = parseAtomAsList();
+          return { type: 'xarrow', kind: cmd, above, below };
+        }
+
+        if (cmd === 'overset' || cmd === 'stackrel') {
+          const topPart = parseAtomAsList();
+          const basePart = parseAtomAsList();
+          const singleBaseVal = basePart.length === 1 && basePart[0].type === 'tok' ? basePart[0].val : '';
+          if (ARROW_CHAR_TO_XARROW_KIND[singleBaseVal]) {
+            const topRaw = renderAstTokensRaw(topPart).trim();
+            if (singleBaseVal === '=' && (topRaw === '△' || topRaw === 'Δ')) {
+              return { type: 'tok', val: '≜' };
+            }
+            return { type: 'xarrow', kind: ARROW_CHAR_TO_XARROW_KIND[singleBaseVal], above: topPart, below: null };
+          }
+          if (topPart.length === 1 && topPart[0].type === 'tok' && ACCENT_COMBINING_MAP[topPart[0].val]) {
+            return { type: 'accent', base: wrapSingleNode(basePart), acc: topPart[0].val };
+          }
+          return { type: 'supsub', base: wrapSingleNode(basePart), sub: null, sup: topPart };
+        }
+
+        if (cmd === 'underset') {
+          const botPart = parseAtomAsList();
+          const basePart = parseAtomAsList();
+          const singleBaseVal = basePart.length === 1 && basePart[0].type === 'tok' ? basePart[0].val : '';
+          if (ARROW_CHAR_TO_XARROW_KIND[singleBaseVal] && singleBaseVal !== '=') {
+            return { type: 'xarrow', kind: ARROW_CHAR_TO_XARROW_KIND[singleBaseVal], above: null, below: botPart };
+          }
+          return { type: 'supsub', base: wrapSingleNode(basePart), sub: botPart, sup: null };
+        }
+
         if (cmd === 'frac' || cmd === 'dfrac' || cmd === 'tfrac' || cmd === 'cfrac') {
           const num = parseAtomAsList();
           const den = parseAtomAsList();
@@ -2392,6 +2476,9 @@
       const ch = Array.from(el.children);
       if (ch.length >= 2) {
         const b = wrapSingleNode(mathmlElementToAst(ch[0]));
+        if (tag === 'munder' && b.type === 'tok' && ARROW_CHAR_TO_XARROW_KIND[b.val] && b.val !== '=') {
+          return [{ type: 'xarrow', kind: ARROW_CHAR_TO_XARROW_KIND[b.val], above: null, below: mathmlElementToAst(ch[1]) }];
+        }
         return [{ type: 'supsub', base: b, sub: mathmlElementToAst(ch[1]), sup: null }];
       }
     }
@@ -2412,6 +2499,9 @@
         if (ACCENT_COMBINING_MAP[overTxt]) {
           return [{ type: 'accent', base: b, acc: overTxt }];
         }
+        if (b.type === 'tok' && ARROW_CHAR_TO_XARROW_KIND[b.val] && b.val !== '=') {
+          return [{ type: 'xarrow', kind: ARROW_CHAR_TO_XARROW_KIND[b.val], above: mathmlElementToAst(ch[1]), below: null }];
+        }
         return [{ type: 'supsub', base: b, sub: null, sup: mathmlElementToAst(ch[1]) }];
       }
     }
@@ -2420,6 +2510,14 @@
       const ch = Array.from(el.children);
       if (ch.length >= 3) {
         const b = wrapSingleNode(mathmlElementToAst(ch[0]));
+        if (tag === 'munderover' && b.type === 'tok' && ARROW_CHAR_TO_XARROW_KIND[b.val] && b.val !== '=') {
+          return [{
+            type: 'xarrow',
+            kind: ARROW_CHAR_TO_XARROW_KIND[b.val],
+            below: mathmlElementToAst(ch[1]),
+            above: mathmlElementToAst(ch[2])
+          }];
+        }
         return [{
           type: 'supsub',
           base: b,
@@ -2597,6 +2695,12 @@
         }
         case 'group': {
           return `${node.open}${listToLatex(node.body, inScript)}${node.close}`;
+        }
+        case 'xarrow': {
+          const spec = LATEX_EXTENSIBLE_ARROWS[node.kind] || LATEX_EXTENSIBLE_ARROWS.xrightarrow;
+          const aboveTex = (node.above && node.above.length) ? listToLatex(node.above, false) : '';
+          const belowTex = (node.below && node.below.length) ? listToLatex(node.below, false) : '';
+          return belowTex ? `${spec.latexCmd}[${belowTex}]{${aboveTex}}` : `${spec.latexCmd}{${aboveTex}}`;
         }
         default:
           return '';
